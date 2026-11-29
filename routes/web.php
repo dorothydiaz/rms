@@ -432,7 +432,16 @@ Route::middleware('auth')->group(function () {
         Route::get('/stock-adjustment', [InventoryController::class, 'stockAdjustment'])->name('stock-adjustment');
         Route::get('/waste-expiry', [InventoryController::class, 'wasteExpiry'])->name('waste-expiry');
         Route::get('/product-categories', [InventoryController::class, 'productCategories'])->name('product-categories');
+        Route::get('/api/items', [InventoryController::class, 'apiGetItems'])->name('api.items.index');
+        Route::post('/api/items/save', [InventoryController::class, 'apiSaveItem'])->name('api.items.save');
+        Route::post('/api/items/import', [InventoryController::class, 'apiImportItems'])->name('api.items.import');
+        Route::delete('/api/items/{id}', [InventoryController::class, 'apiDeleteItem'])->name('api.items.delete');
+        Route::post('/api/categories/save', [InventoryController::class, 'apiSaveCategory'])->name('api.categories.save');
+        Route::delete('/api/categories', [InventoryController::class, 'apiDeleteCategory'])->name('api.categories.delete');
         Route::get('/recipe-management', [InventoryController::class, 'recipeManagement'])->name('recipe-management');
+        Route::get('/api/boms', [InventoryController::class, 'apiGetBoms'])->name('api.boms.index');
+        Route::post('/api/boms', [InventoryController::class, 'apiSaveBom'])->name('api.boms.save');
+        Route::delete('/api/boms/{id}', [InventoryController::class, 'apiDeleteBom'])->name('api.boms.delete');
         Route::get('/reorder-rules', [InventoryController::class, 'reorderingRules'])->name('reorder-rules');
         Route::get('/api/reorder-rules', [InventoryController::class, 'apiGetReorderRulesData'])->name('api.reorder-rules');
         Route::post('/api/reorder-rules/save', [InventoryController::class, 'apiSaveReorderRule'])->name('api.reorder-rules.save');
@@ -446,7 +455,13 @@ Route::middleware('auth')->group(function () {
         Route::get('/configuration/movement-flows', [InventoryController::class, 'movementSupplyFlows'])->name('movement-flows');
         Route::get('/configuration/uom', [InventoryController::class, 'uomConfiguration'])->name('uom');
         Route::get('/api/warehouses', [InventoryController::class, 'apiGetWarehousesAndAreas'])->name('api.warehouses');
+        Route::post('/api/warehouses/save', [InventoryController::class, 'apiSaveWarehouse'])->name('api.warehouses.save');
+        Route::delete('/api/warehouses/{id}', [InventoryController::class, 'apiDeleteWarehouse'])->name('api.warehouses.delete');
+        Route::post('/api/warehouses/areas/save', [InventoryController::class, 'apiSaveStorageArea'])->name('api.warehouses.areas.save');
+        Route::delete('/api/warehouses/areas/{id}', [InventoryController::class, 'apiDeleteStorageArea'])->name('api.warehouses.areas.delete');
         Route::get('/api/movement-flows', [InventoryController::class, 'apiGetMovementSupplyFlows'])->name('api.movement-flows');
+        Route::post('/api/movement-flows/save', [InventoryController::class, 'apiSaveMovementRoute'])->name('api.movement-flows.save');
+        Route::delete('/api/movement-flows/{id}', [InventoryController::class, 'apiDeleteMovementRoute'])->name('api.movement-flows.delete');
         Route::get('/api/uoms', [InventoryController::class, 'apiGetUoms'])->name('api.uoms');
         Route::post('/api/uoms/store', [InventoryController::class, 'apiSaveUom'])->name('api.uoms.store');
         Route::put('/api/uoms/{id}', [InventoryController::class, 'apiUpdateUom'])->name('api.uoms.update');
@@ -476,6 +491,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/api/internal-transfer/cancel', [InventoryController::class, 'apiCancelTransfer'])->name('api.cancel-transfer');
         Route::get('/api/production-data', [InventoryController::class, 'apiGetProductionData'])->name('api.production-data');
         Route::post('/api/production/create-batch', [InventoryController::class, 'apiCreateProductionOrder'])->name('api.create-production-batch');
+        Route::post('/api/production/{id}/transition', [InventoryController::class, 'apiTransitionProductionOrder'])->name('api.production-transition');
+        Route::get('/api/production/trace-lot', [InventoryController::class, 'apiTraceProductionLot'])->name('api.production-trace-lot');
         Route::post('/api/production/cancel-batch', [InventoryController::class, 'apiCancelProductionOrder'])->name('api.cancel-production-batch');
         Route::get('/api/waste-expiry-data', [InventoryController::class, 'apiGetWasteExpiryData'])->name('api.waste-expiry-data');
         Route::post('/api/waste/create', [InventoryController::class, 'apiCreateWasteRecord'])->name('api.create-waste-record');
@@ -491,6 +508,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/request-quotations/send-email', [PurchaseController::class, 'sendQuotationEmail'])->name('request-quotations.send-email');
         Route::get('/purchase-orders', [PurchaseController::class, 'purchaseOrders'])->name('purchase-orders');
         Route::get('/vendor-masterlist', [PurchaseController::class, 'vendorMasterlist'])->name('vendor-masterlist');
+        Route::get('/api/vendors', [PurchaseController::class, 'apiGetVendors'])->name('api.vendors.index');
+        Route::post('/api/vendors/save', [PurchaseController::class, 'apiSaveVendor'])->name('api.vendors.save');
+        Route::delete('/api/vendors/{id}', [PurchaseController::class, 'apiDeleteVendor'])->name('api.vendors.delete');
         Route::get('/vendor-bills', [PurchaseController::class, 'vendorBills'])->name('vendor-bills');
 
         // Purchase JSON API Bridges

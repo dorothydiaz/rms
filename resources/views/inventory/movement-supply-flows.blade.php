@@ -17,10 +17,14 @@
         initialFlowRules: @json($initialFlowRules ?? []),
         initialCategories: @json($initialCategories ?? []),
         initialProducts: @json($initialProducts ?? []),
+        branches: @json($branches ?? []),
+        activeBranchId: @json($activeBranchId ?? null),
         csrfToken: @json(csrf_token()),
         routes: {
             warehousesPage: @json(route('inventory.warehouses')),
             movementFlowsApi: @json(route('inventory.api.movement-flows')),
+            saveRoute: @json(route('inventory.api.movement-flows.save')),
+            deleteRoute: @json(route('inventory.api.movement-flows.delete', ['id' => '__ID__'])),
         }
     });
 </script>

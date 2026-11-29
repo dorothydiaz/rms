@@ -29,6 +29,8 @@ class BillOfMaterials extends Model
         'shelf_life_days',
         'instructions',
         'is_active',
+        'explode_on_sale',
+        'has_uom_warning',
         'created_by',
     ];
 
@@ -44,6 +46,8 @@ class BillOfMaterials extends Model
         'prep_time_minutes' => 'integer',
         'shelf_life_days' => 'integer',
         'is_active' => 'boolean',
+        'explode_on_sale' => 'boolean',
+        'has_uom_warning' => 'boolean',
     ];
 
     public function finishedItem(): BelongsTo
@@ -54,6 +58,11 @@ class BillOfMaterials extends Model
     public function items(): HasMany
     {
         return $this->hasMany(BillOfMaterialsItem::class, 'bill_of_materials_id');
+    }
+
+    public function outputs(): HasMany
+    {
+        return $this->hasMany(BillOfMaterialsOutput::class, 'bill_of_materials_id');
     }
 
     public function productionOrders(): HasMany

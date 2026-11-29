@@ -16,6 +16,8 @@
     --brand-accent-deep-pink: #db2777;
     --brand-accent-indigo: #6366f1;
     --brand-accent-purple-light: #c084fc;
+    --z-top-layer-popover: 2147483000;
+    --z-top-layer-toast: 2147483100;
     
     /* Primary Action Gradients */
     --gradient-primary: linear-gradient(135deg, #ec4899 0%, #a855f7 100%);

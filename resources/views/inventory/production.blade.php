@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Production & Kitchen Assembly - Restaurant Management System')
+@section('title', 'Production & Process Manufacturing - Restaurant Management System')
 
 @push('styles')
     @vite('resources/css/modules/production.css')
@@ -9,14 +9,23 @@
 @push('blade-data')
 <script>
     window.ProductionConfig = Object.freeze({
+        csrfToken: @json(csrf_token()),
         routes: {
             createProductionBatch: @json(route('inventory.api.create-production-batch')),
             productionData: @json(route('inventory.api.production-data')),
+            transitionBase: @json(url('/inventory/api/production')),
+            traceLot: @json(route('inventory.api.production-trace-lot')),
+            cancelProductionBatch: @json(route('inventory.api.cancel-production-batch')),
         },
         data: {
             initialOrders: @json($initialOrders ?? []),
             initialBoms: @json($initialBoms ?? []),
             initialProducts: @json($initialProducts ?? []),
+            initialLocations: @json($initialLocations ?? []),
+            initialVendors: @json($initialVendors ?? []),
+            recentLots: @json($recentLots ?? []),
+            initialAnalytics: @json($initialAnalytics ?? []),
+            stats: @json($stats ?? []),
         }
     });
 </script>
@@ -27,434 +36,696 @@
 @endpush
 
 @section('content')
+<div class="prd-workspace" id="prdAppRoot">
 
-<div class="prd-workspace">
-
-    <!-- 1. Page Header -->
-    <div class="hr-parent-header">
-        <div class="hr-parent-title-row prd-page-header">
-            <div>
-                <h1 class="hr-parent-title prd-page-title">
-                    <i class="ph ph-factory"></i>
-                    <span>Production & Kitchen Assembly</span>
-                    <span class="hr-badge hr-badge-purple" style="font-size: 11px;">BOM Connected</span>
+    {{-- 1. Canonical Parent Header --}}
+    <header class="hr-parent-header">
+        <div class="hr-parent-title-row">
+            <div class="prd-title-group">
+                <h1 class="hr-parent-title">
+                    <i class="ph ph-factory" aria-hidden="true"></i>
+                    <span class="prd-truncate">Production &amp; Process Manufacturing</span>
                 </h1>
-                <p class="hr-parent-subtitle prd-page-subtitle">Batch assembly runs, recipe yield scaling, real-time ingredient stock lookup, and automated ledger deductions.</p>
+                <p class="hr-parent-subtitle">
+                    Multi-output assembly runs, quality grading, co-products, by-product credits, variant issuance, QC gates &amp; lot traceability.
+                </p>
             </div>
-            <div class="hr-page-actions prd-header-actions">
-                <a href="{{ route('inventory.product-categories') }}" class="hr-btn hr-btn-secondary" title="View Item Master Catalog">
-                    <i class="ph ph-package"></i>
-                    <span>Item Master</span>
+            <div class="prd-header-actions">
+                <a href="{{ route('inventory.recipe-management') }}" class="prd-chip-link prd-chip-link-secondary">
+                    <i class="ph ph-cooking-pot" aria-hidden="true"></i>
+                    <span class="prd-btn-label">BOM Config</span>
                 </a>
-                <a href="{{ route('inventory.recipe-management') }}" class="hr-btn hr-btn-secondary" title="Manage Bill of Materials & Recipe Formulations">
-                    <i class="ph ph-cooking-pot"></i>
-                    <span>Bill of Materials (BOM)</span>
+                <a href="{{ route('inventory.product-categories') }}" class="prd-chip-link prd-chip-link-secondary">
+                    <i class="ph ph-package" aria-hidden="true"></i>
+                    <span class="prd-btn-label">Item Master</span>
                 </a>
-                <a href="{{ route('inventory.stocks-overview') }}" class="hr-btn hr-btn-secondary" title="View Live Stock Overview">
-                    <i class="ph ph-squares-four"></i>
-                    <span>Stocks Overview</span>
-                </a>
-                <button type="button" class="hr-btn hr-btn-primary" onclick="switchPrdTab('tab-new-batch')">
-                    <i class="ph ph-plus-circle"></i>
-                    <span>New Production Batch</span>
+                <button type="button" class="prd-chip-btn prd-chip-btn-primary" onclick="switchPrdWorkspace('builder')">
+                    <i class="ph ph-plus-circle" aria-hidden="true"></i>
+                    <span class="prd-btn-label">New Batch Run</span>
                 </button>
             </div>
         </div>
-    </div>
+    </header>
 
-    <!-- 3. Universal HR Tabs Bar -->
-    <nav class="hr-tabs-wrapper tabs-wrapper">
-        <button type="button" class="tab-btn active" id="btn-tab-batch-list" onclick="switchPrdTab('tab-batch-list')">
-            <i class="ph ph-list-dashes"></i>
-            <span>Production Batches & Runs</span>
-            <span class="tab-count" id="badgeOrderCount">{{ count($initialOrders ?? []) }}</span>
+    {{-- 2. Canonical Workspace Tabs Bar --}}
+    <nav class="rfq-nav-tabs-bar" id="prdWorkspaceTabs" aria-label="Production Workspace Tabs">
+        <button type="button" class="rfq-tab-btn active" id="btnPrdTabRuns" data-tab="runs" onclick="switchPrdWorkspace('runs')">
+            <i class="ph ph-list-dashes" aria-hidden="true"></i>
+            <span>Work Orders &amp; Runs</span>
+            <span class="rfq-tab-count" id="badgeOrderCount">{{ count($initialOrders ?? []) }}</span>
         </button>
-        <button type="button" class="tab-btn" id="btn-tab-new-batch" onclick="switchPrdTab('tab-new-batch')">
-            <i class="ph ph-cooking-pot"></i>
+        <button type="button" class="rfq-tab-btn" id="btnPrdTabBuilder" data-tab="builder" onclick="switchPrdWorkspace('builder')">
+            <i class="ph ph-cooking-pot" aria-hidden="true"></i>
             <span>New Production Batch (Assembly Run)</span>
         </button>
-        <button type="button" class="tab-btn" id="btn-tab-bom-catalog" onclick="switchPrdTab('tab-bom-catalog')">
-            <i class="ph ph-book-open"></i>
-            <span>BOM Recipe Reference Catalog</span>
-            <span class="tab-count" id="badgeBomCount">{{ count($initialBoms ?? []) }}</span>
+        <button type="button" class="rfq-tab-btn" id="btnPrdTabQc" data-tab="qc" onclick="switchPrdWorkspace('qc')">
+            <i class="ph ph-shield-check" aria-hidden="true"></i>
+            <span>QC Hold &amp; Re-Grading</span>
+            <span class="rfq-tab-badge" id="badgeQcHoldCount">{{ $stats['qcHoldCount'] ?? 0 }} Hold</span>
+        </button>
+        <button type="button" class="rfq-tab-btn" id="btnPrdTabAnalytics" data-tab="analytics" onclick="switchPrdWorkspace('analytics')">
+            <i class="ph ph-chart-line-up" aria-hidden="true"></i>
+            <span>Yield &amp; Grade Analytics</span>
         </button>
     </nav>
 
-    <!-- =========================================================================
-         TAB 1: PRODUCTION BATCHES & RUNS (MASTER REGISTER)
-         ========================================================================= -->
-    <div class="prd-tab-panel active" id="tab-batch-list">
-        <div class="prd-filter-bar">
-            <div class="prd-search-box">
-                <i class="ph ph-magnifying-glass"></i>
-                <input type="text" id="prdSearchInput" class="prd-search-input" placeholder="Search batch number, lot #, product, chef, station..." oninput="handlePrdFilter()">
+    {{-- =======================================================================
+         TAB 1: WORK ORDERS & RUNS
+         ======================================================================= --}}
+    <section id="prdTabRuns" class="rfq-tab-pane" role="tabpanel">
+        <div class="rfq-kpi-grid" aria-label="Production Summary Metrics">
+            <button type="button" class="rfq-kpi-card" style="text-align: left; cursor: pointer;" onclick="filterOrdersByStatus('COMPLETED')">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">Completed Runs</span>
+                    <span class="rfq-kpi-icon awarded"><i class="ph ph-check-circle" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val" id="kpiCompletedRuns">{{ $stats['completedBatches'] ?? 0 }}</div>
+                <div class="rfq-kpi-sub">Posted to ledger &amp; stock</div>
+            </button>
+            <button type="button" class="rfq-kpi-card" style="text-align: left; cursor: pointer;" onclick="filterOrdersByStatus('ALL')">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">Avg. Yield Efficiency</span>
+                    <span class="rfq-kpi-icon"><i class="ph ph-gauge" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val" id="kpiYieldEff">{{ number_format($stats['avgYieldEfficiency'] ?? 100, 1) }}%</div>
+                <div class="rfq-kpi-sub">Actual good vs planned qty</div>
+            </button>
+            <button type="button" class="rfq-kpi-card" style="text-align: left; cursor: pointer;" onclick="switchPrdWorkspace('qc')">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">QC Hold Batches</span>
+                    <span class="rfq-kpi-icon awaiting"><i class="ph ph-hourglass-high" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val" id="kpiQcHold">{{ $stats['qcHoldCount'] ?? 0 }}</div>
+                <div class="rfq-kpi-sub">Awaiting QA inspection release</div>
+            </button>
+            <div class="rfq-kpi-card">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">Net Production Valuation</span>
+                    <span class="rfq-kpi-icon"><i class="ph ph-currency-circle-dollar" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val" id="kpiNetValuation">&#8369;{{ number_format($stats['totalProductionValuation'] ?? 0, 2) }}</div>
+                <div class="rfq-kpi-sub">After by-product credits</div>
             </div>
-            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <select id="prdStatusFilter" class="prd-select" style="min-width: 160px;" onchange="handlePrdFilter()">
+        </div>
+
+        <div class="prd-toolbar">
+            <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;">
+                <div class="prd-search-box">
+                    <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+                    <input type="text" id="prdSearchInput" class="prd-search-input" aria-label="Search batches, lots, SKUs, or grades" placeholder="Search batch #, lot #, SKU, grade..." oninput="renderProductionOrders()">
+                </div>
+                <select id="prdStatusFilter" class="prd-select prd-select-sm" style="max-width: 175px;" aria-label="Filter work orders by status" onchange="renderProductionOrders()">
                     <option value="ALL">All Statuses</option>
                     <option value="COMPLETED">Completed</option>
+                    <option value="QC_HOLD">QC Hold (Quarantine)</option>
                     <option value="IN_PROGRESS">In Progress</option>
                     <option value="PLANNED">Planned</option>
                     <option value="CANCELLED">Cancelled</option>
                 </select>
-                <button type="button" class="hr-btn hr-btn-secondary" onclick="fetchLiveProductionData()" title="Sync live batch list">
-                    <i class="ph ph-arrows-clockwise"></i>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" onclick="fetchLiveProductionData()">
+                    <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
                     <span>Sync</span>
                 </button>
             </div>
         </div>
 
-        <div class="prd-table-wrapper">
+        <div class="prd-table-wrap">
             <table class="prd-table">
                 <thead>
                     <tr>
-                        <th>Batch / Lot Reference</th>
-                        <th>Finished Product</th>
-                        <th>Kitchen Station</th>
-                        <th style="text-align: right;">Planned Qty</th>
-                        <th style="text-align: right;">Actual Yield</th>
+                        <th style="width: 36px;"></th>
+                        <th>Batch / Lot #</th>
+                        <th>Primary Product &amp; Multi-Outputs</th>
+                        <th>Work Center / Alloc</th>
+                        <th class="prd-num">Planned</th>
+                        <th class="prd-num">Good + Scrap</th>
                         <th style="text-align: center;">Efficiency</th>
-                        <th style="text-align: right;">Batch Cost (₱)</th>
-                        <th>Date & Chef</th>
-                        <th>Status</th>
-                        <th style="text-align: right;">Action</th>
+                        <th class="prd-num">Net Batch Cost</th>
+                        <th>Status / QC</th>
+                        <th style="text-align: right;">Actions</th>
                     </tr>
                 </thead>
-                <tbody id="prdOrdersTbody">
-                    <!-- Populated dynamically via JS -->
-                </tbody>
+                <tbody id="prdOrdersTbody"></tbody>
             </table>
         </div>
-    </div>
+    </section>
 
-    <!-- =========================================================================
-         TAB 2: NEW PRODUCTION BATCH (BATCH RUN ASSEMBLY ENGINE)
-         ========================================================================= -->
-    <div class="prd-tab-panel" id="tab-new-batch">
-        <!-- Shortage Deficit Banner -->
-        <div class="prd-deficit-alert-banner" id="prdDeficitBanner">
-            <div class="prd-deficit-alert-title">
-                <i class="ph ph-warning-circle" style="font-size: 16px;"></i>
-                <span>Raw Material Shortage Detected!</span>
-            </div>
-            <p class="prd-deficit-alert-desc" id="prdDeficitDesc">
-                One or more ingredients have insufficient inventory. You can adjust the batch size or proceed with supervisory shortage override.
-            </p>
+    {{-- =======================================================================
+         TAB 2: NEW PRODUCTION BATCH (ASSEMBLY RUN STUDIO)
+         ======================================================================= --}}
+    <section id="prdTabBuilder" class="rfq-tab-pane" role="tabpanel" style="display: none;">
+
+        {{-- Execution Step Strip --}}
+        <div class="prd-stepper" aria-label="Production Run Steps">
+            <div class="prd-step-pill"><span class="prd-step-num">1</span><span>Select BOM &amp; Batch Scale</span></div>
+            <div class="prd-step-pill"><span class="prd-step-num">2</span><span>Issue Variants &amp; Lots</span></div>
+            <div class="prd-step-pill"><span class="prd-step-num">3</span><span>Report Grades, By-Products &amp; Scrap</span></div>
+            <div class="prd-step-pill"><span class="prd-step-num">4</span><span>Cost Split, QC &amp; Post</span></div>
         </div>
 
-        <div class="prd-form-grid">
-            <!-- Left Column: Batch Setup & Formulation Configuration -->
-            <div class="prd-form-card">
-                <h3 class="prd-form-title">
-                    <i class="ph ph-sliders" style="color: var(--prd-primary);"></i>
-                    <span>Batch Setup & Target Output</span>
-                </h3>
+        <div class="prd-deficit-banner" id="prdDeficitBanner">
+            <i class="ph ph-warning-circle" style="font-size: 18px; flex-shrink: 0;" aria-hidden="true"></i>
+            <div id="prdDeficitDesc">Insufficient raw material stock detected for one or more ingredients.</div>
+        </div>
 
-                <!-- Product / Recipe Selection -->
-                <div class="prd-form-group">
-                    <label class="prd-form-label">Target Finished Product <span style="color: #e11d48;">*</span></label>
-                    <select id="prdFinishedProductSelect" class="prd-form-control" onchange="handleProductSelection(this.value)">
-                        <option value="">-- Choose Finished Product with BOM --</option>
-                        @foreach($initialBoms ?? [] as $bom)
-                            <option value="{{ $bom->id }}" data-product-id="{{ $bom->finished_item_id }}" data-sku="{{ $bom->sku }}" data-uom="{{ $bom->uom }}" data-yield="{{ $bom->yield_quantity }}" data-shelf-life="{{ $bom->shelf_life_days }}" data-station="{{ $bom->category }}">
-                                {{ $bom->item_name }} ({{ $bom->sku }}) - Yield: {{ $bom->yield_quantity }} {{ $bom->uom }}
-                            </option>
-                        @endforeach
-                    </select>
+        <div class="prd-studio-layout">
+            {{-- Main Builder Canvas --}}
+            <div class="prd-studio-main">
+
+                {{-- Card 1: Recipe & Batch Setup (4 core controls + collapsible metadata) --}}
+                <div class="prd-card">
+                    <div class="prd-card-head">
+                        <h3 class="prd-card-title">
+                            <i class="ph ph-sliders" aria-hidden="true"></i>
+                            <span>1. Recipe &amp; Work Order Header</span>
+                        </h3>
+                        <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" onclick="resetBuilderForm()">
+                            <i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i>
+                            <span>Reset</span>
+                        </button>
+                    </div>
+
+                    <div class="prd-header-grid">
+                        <div class="prd-field">
+                            <label for="prdBomPickerTrigger">Target BOM Formula <span style="color:#dc2626;">*</span></label>
+                            <button type="button"
+                                    id="prdBomPickerTrigger"
+                                    class="prd-picker-trigger"
+                                    aria-haspopup="listbox"
+                                    aria-expanded="false"
+                                    onclick="openPrdPicker({ target: 'bom' }, this, event)">
+                                <span class="prd-picker-text is-placeholder" id="prdBomPickerLabel">Select BOM recipe...</span>
+                                <i class="ph ph-caret-down" aria-hidden="true"></i>
+                            </button>
+                            <input type="hidden" id="prdSelectedBomId" value="">
+                        </div>
+
+                        <div class="prd-field">
+                            <label for="prdPlannedQty">Batch Target Qty <span style="color:#dc2626;">*</span></label>
+                            <div style="display: flex; align-items: center; gap: 6px;">
+                                <input type="number" id="prdPlannedQty" class="prd-input prd-num" min="0.01" step="any" value="10" oninput="handlePlannedQtyChanged()">
+                                <span id="prdPlannedUomChip" class="prd-meta-chip" style="height: 36px; box-sizing: border-box;">PCS</span>
+                            </div>
+                        </div>
+
+                        <div class="prd-field">
+                            <label for="prdTargetStatus">Execution Action</label>
+                            <select id="prdTargetStatus" class="prd-select" onchange="handleExecutionModeChange()">
+                                <option value="COMPLETED">Complete &amp; Post to Stock</option>
+                                <option value="QC_HOLD">Complete to QC Hold (Quarantine)</option>
+                                <option value="IN_PROGRESS">Start Shop-Floor Run (In Progress)</option>
+                                <option value="PLANNED">Save as Planned Work Order</option>
+                            </select>
+                        </div>
+
+                        <div class="prd-field">
+                            <label for="prdDestinationLocation">Destination Warehouse / Bin</label>
+                            <select id="prdDestinationLocation" class="prd-select">
+                                <option value="">Default Branch Stock</option>
+                                @foreach($initialLocations ?? [] as $loc)
+                                    <option value="{{ $loc->location_id }}">
+                                        {{ $loc->location_name }} ({{ $loc->location_code }}){{ $loc->is_quarantine ? ' [QC]' : '' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="prd-bom-summary-strip" id="prdBomSummaryStrip" hidden>
+                        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                            <span class="prd-meta-chip">BOM: <strong id="dispBomCode">—</strong></span>
+                            <span class="prd-meta-chip">Std Yield: <strong id="dispBomYield">—</strong></span>
+                            <span class="prd-meta-chip">Scale: <strong id="dispBatchMultiplier">1.0x</strong></span>
+                            <span class="prd-meta-chip">Shelf Life: <strong id="dispBomShelfLife">7d</strong></span>
+                        </div>
+                        <span style="font-size: 11px; color: #64748b;" id="dispBomInstructions"></span>
+                    </div>
+
+                    <details class="prd-optional-details">
+                        <summary>
+                            <span><i class="ph ph-wrench" aria-hidden="true"></i> Work Center, Dates, Subcontracting/Tolling &amp; Downtime Log</span>
+                            <span style="font-size: 11px; font-weight: 500; color: #64748b;">Optional shop-floor metadata</span>
+                        </summary>
+                        <div class="prd-optional-grid">
+                            <div class="prd-field">
+                                <label for="prdKitchenStation">Work Center / Prep Line</label>
+                                <input type="text" id="prdKitchenStation" class="prd-input prd-input-sm" value="Central Commissary - Line 1">
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdProductionDate">Production Date</label>
+                                <input type="date" id="prdProductionDate" class="prd-input prd-input-sm" value="{{ date('Y-m-d') }}">
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdExpiryDate">Expiry Date</label>
+                                <input type="date" id="prdExpiryDate" class="prd-input prd-input-sm">
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdExecutionMode">Material Issue Mode</label>
+                                <select id="prdExecutionMode" class="prd-select prd-select-sm">
+                                    <option value="BACKFLUSH">Auto-Backflush on Completion</option>
+                                    <option value="MANUAL_ISSUE">Manual Lot Picking</option>
+                                </select>
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdProducedBy">Lead Operator / Chef</label>
+                                <input type="text" id="prdProducedBy" class="prd-input prd-input-sm" value="{{ auth()->user()->name ?? 'Production Operator' }}">
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdVerifiedBy">QA / Supervisor</label>
+                                <input type="text" id="prdVerifiedBy" class="prd-input prd-input-sm" aria-label="QA or supervisor sign-off" placeholder="Optional QA sign-off">
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdSubcontractorId">Subcontractor / Tolling Vendor</label>
+                                <select id="prdSubcontractorId" class="prd-select prd-select-sm">
+                                    <option value="">In-House Production (None)</option>
+                                    @foreach($initialVendors ?? [] as $v)
+                                        <option value="{{ $v->id }}">{{ $v->trade_name ?: $v->legal_name }} ({{ $v->vendor_code }})</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdDowntimeMinutes">Downtime (mins) &amp; Reason</label>
+                                <div style="display: flex; gap: 4px;">
+                                    <input type="number" id="prdDowntimeMinutes" class="prd-input prd-input-sm prd-num" style="width: 72px;" min="0" value="0" aria-label="Downtime minutes" placeholder="0">
+                                    <input type="text" id="prdDowntimeReason" class="prd-input prd-input-sm" aria-label="Downtime reason" placeholder="Reason (Sanitation, etc.)">
+                                </div>
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdLaborCostOverride">Labor Cost (&#8369;)</label>
+                                <input type="number" id="prdLaborCostOverride" class="prd-input prd-input-sm prd-num" min="0" step="0.01" value="0.00" oninput="recalculateProductionAccounting()">
+                            </div>
+                            <div class="prd-field">
+                                <label for="prdOverheadCostOverride">Factory Overhead (&#8369;)</label>
+                                <input type="number" id="prdOverheadCostOverride" class="prd-input prd-input-sm prd-num" min="0" step="0.01" value="0.00" oninput="recalculateProductionAccounting()">
+                            </div>
+                            <div class="prd-field" style="grid-column: span 2;">
+                                <label for="prdQualityNotes">Batch Sensory &amp; Run Notes</label>
+                                <input type="text" id="prdQualityNotes" class="prd-input prd-input-sm" aria-label="Batch sensory and run notes" placeholder="Brix check, temperature log, yield notes...">
+                            </div>
+                        </div>
+                    </details>
                 </div>
 
-                <!-- Recipe Summary Card -->
-                <div class="prd-recipe-pill-box" id="prdRecipePillBox" style="display: none;">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span style="font-weight: 700; color: var(--prd-primary); font-size: 13px;" id="dispBomCode">BOM-CODE</span>
-                        <span class="hr-badge hr-badge-purple" id="dispBomCategory">Category</span>
+                {{-- Card 2: Raw Material Issuance, Brand/Variant Selection & Lot Traceability --}}
+                <div class="prd-card">
+                    <div class="prd-card-head">
+                        <h3 class="prd-card-title">
+                            <i class="ph ph-flask" aria-hidden="true"></i>
+                            <span>2. Raw Material Issuance, Variants &amp; Lot Traceability</span>
+                        </h3>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span class="prd-meta-chip" id="dispIngredientCountBadge">0 Components</span>
+                            <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" onclick="addSubstituteComponentRow()">
+                                <i class="ph ph-swap" aria-hidden="true"></i>
+                                <span>Add Substitute</span>
+                            </button>
+                        </div>
                     </div>
-                    <div style="font-size: 12px; color: var(--prd-text-medium); display: flex; justify-content: space-between;">
-                        <span>Standard Recipe Yield:</span>
-                        <strong id="dispBomYield">1.00 Portion</strong>
-                    </div>
-                    <div style="font-size: 12px; color: var(--prd-text-medium); display: flex; justify-content: space-between;">
-                        <span>Standard Unit Cost:</span>
-                        <strong id="dispBomUnitCost">₱0.00</strong>
-                    </div>
-                    <div style="font-size: 12px; color: var(--prd-text-muted); font-style: italic;" id="dispBomInstructions">
-                        Recipe instructions...
+
+                    <div class="prd-table-wrap">
+                        <table class="prd-table" id="prdComponentsTable" style="min-width: 820px;">
+                            <thead>
+                                <tr>
+                                    <th style="width: 24%;">Component &amp; Brand/Variant</th>
+                                    <th class="prd-num" style="width: 10%;">Std Qty</th>
+                                    <th class="prd-num" style="width: 11%;">Actual Qty</th>
+                                    <th style="width: 14%;">UOM</th>
+                                    <th style="width: 13%;">Source Lot #</th>
+                                    <th class="prd-num" style="width: 10%;">On-Hand</th>
+                                    <th class="prd-num" style="width: 9%;">Unit Cost</th>
+                                    <th class="prd-num" style="width: 9%;">Total</th>
+                                    <th style="width: 34px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="prdComponentsTbody">
+                                <tr>
+                                    <td colspan="9" style="text-align: center; padding: 28px; color: #64748b;">
+                                        Select a BOM formula above to populate scaled raw materials, brand/pack variants, and FEFO lot suggestions.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
 
-                <!-- Target Output Quantity -->
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                    <div class="prd-form-group">
-                        <label class="prd-form-label">Planned Quantity <span style="color: #e11d48;">*</span></label>
-                        <input type="number" id="prdPlannedQty" class="prd-form-control" min="0.1" step="0.1" value="10" oninput="recalculateBatchScaling()">
+                {{-- Card 3: Multi-Output Reporting, Grading, Co-Products, By-Products & Scrap --}}
+                <div class="prd-card">
+                    <div class="prd-card-head">
+                        <h3 class="prd-card-title">
+                            <i class="ph ph-git-branch" aria-hidden="true"></i>
+                            <span>3. Multi-Output, Quality Grading, By-Products &amp; Scrap</span>
+                        </h3>
+                        <div class="prd-alloc-tabs" role="group" aria-label="Joint Cost Allocation Method">
+                            <button type="button" class="prd-alloc-btn is-active" data-alloc="FIXED_PCT" onclick="setAllocationMethod('FIXED_PCT')">Fixed %</button>
+                            <button type="button" class="prd-alloc-btn" data-alloc="WEIGHT" onclick="setAllocationMethod('WEIGHT')">Weight / Qty</button>
+                            <button type="button" class="prd-alloc-btn" data-alloc="NRV" onclick="setAllocationMethod('NRV')">Market Value (NRV)</button>
+                            <button type="button" class="prd-alloc-btn" data-alloc="SHARED_GRADE" onclick="setAllocationMethod('SHARED_GRADE')">Equal Grade Cost</button>
+                        </div>
                     </div>
-                    <div class="prd-form-group">
-                        <label class="prd-form-label">Actual Yield <small>(Produced)</small></label>
-                        <input type="number" id="prdActualYield" class="prd-form-control" min="0.1" step="0.1" value="10" oninput="recalculateYieldEfficiency()">
-                    </div>
-                </div>
 
-                <!-- Scaling & Efficiency Preview Pill -->
-                <div style="display: flex; justify-content: space-between; align-items: center; background: #faf5ff; border: 1px solid #f3e8ff; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px;">
-                    <div>
-                        <span style="font-size: 11px; text-transform: uppercase; color: #7c3aed; font-weight: 700;">Scaling Factor</span>
-                        <div style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.15rem; color: #9333ea;" id="dispBatchMultiplier">10.0x</div>
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                        <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" onclick="addProductionOutputRow({ output_type: 'QUALITY_GRADE', grade_label: 'Grade B (Local)' })">
+                            <i class="ph ph-medal" aria-hidden="true"></i>
+                            <span>+ Quality Grade</span>
+                        </button>
+                        <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" onclick="addProductionOutputRow({ output_type: 'CO_PRODUCT' })">
+                            <i class="ph ph-intersect" aria-hidden="true"></i>
+                            <span>+ Co-Product</span>
+                        </button>
+                        <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" onclick="addProductionOutputRow({ output_type: 'BY_PRODUCT', disposition: 'INVENTORY', salvage_unit_value: 0 })">
+                            <i class="ph ph-recycle" aria-hidden="true"></i>
+                            <span>+ By-Product (Credit)</span>
+                        </button>
+                        <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" onclick="addProductionOutputRow({ output_type: 'SCRAP', disposition: 'WASTE_DISPOSAL', scrap_reason_code: 'SHRINKAGE' })">
+                            <i class="ph ph-trash-simple" aria-hidden="true"></i>
+                            <span>+ Scrap / Shrinkage</span>
+                        </button>
                     </div>
-                    <div style="text-align: right;">
-                        <span style="font-size: 11px; text-transform: uppercase; color: #7c3aed; font-weight: 700;">Yield Efficiency</span>
-                        <div style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.15rem; color: #9333ea;" id="dispYieldEfficiency">100.0%</div>
-                    </div>
-                </div>
 
-                <!-- Kitchen Station & Date -->
-                <div class="prd-form-group">
-                    <label class="prd-form-label">Kitchen Station / Line</label>
-                    <select id="prdKitchenStation" class="prd-form-control">
-                        <option value="Central Commissary - Prep Kitchen">Central Commissary - Prep Kitchen</option>
-                        <option value="Hot Line / Sauces & Soups">Hot Line / Sauces & Soups</option>
-                        <option value="Butchery & Meat Prep Unit">Butchery & Meat Prep Unit</option>
-                        <option value="Bakery & Pastry Studio">Bakery & Pastry Studio</option>
-                        <option value="Beverage & Barista Station">Beverage & Barista Station</option>
-                    </select>
-                </div>
+                    <div class="prd-table-wrap">
+                        <table class="prd-table" id="prdOutputsTable" style="min-width: 860px;">
+                            <thead>
+                                <tr>
+                                    <th style="width: 14%;">Role</th>
+                                    <th style="width: 24%;">Output Item (SKU) &amp; Grade Tag</th>
+                                    <th class="prd-num" style="width: 10%;">Actual Qty</th>
+                                    <th style="width: 14%;">UOM</th>
+                                    <th class="prd-num" style="width: 11%;">Alloc % / Salvage</th>
+                                    <th style="width: 15%;">Disposition / Reason</th>
+                                    <th class="prd-num" style="width: 12%;">Unit Cost</th>
+                                    <th style="width: 34px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="prdOutputsTbody">
+                                <tr>
+                                    <td colspan="8" style="text-align: center; padding: 24px; color: #64748b;">
+                                        Select a BOM above to auto-load Primary, Quality Grade, Co-Product &amp; By-Product lines.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
 
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                    <div class="prd-form-group">
-                        <label class="prd-form-label">Production Date</label>
-                        <input type="date" id="prdProductionDate" class="prd-form-control" value="{{ date('Y-m-d') }}">
-                    </div>
-                    <div class="prd-form-group">
-                        <label class="prd-form-label">Expiry Date <small>(Auto)</small></label>
-                        <input type="date" id="prdExpiryDate" class="prd-form-control">
-                    </div>
+                    {{-- Rule-Based Auto-Grading QC Panel --}}
+                    <details class="prd-optional-details">
+                        <summary>
+                            <span><i class="ph ph-microscope" aria-hidden="true"></i> QC Lab Inspection &amp; Rule-Based Auto-Grading</span>
+                            <span id="dispAutoGradePill" class="prd-pill is-grade">Grade A (Export)</span>
+                        </summary>
+                        <div class="prd-optional-grid" style="align-items: end;">
+                            <div class="prd-field">
+                                <label for="qcDefectPct">Defect %</label>
+                                <input type="number" id="qcDefectPct" class="prd-input prd-input-sm prd-num" min="0" max="100" step="0.1" value="1.5" oninput="evaluateAutoGrade()">
+                            </div>
+                            <div class="prd-field">
+                                <label for="qcBrix">Brix / Sugar (&deg;)</label>
+                                <input type="number" id="qcBrix" class="prd-input prd-input-sm prd-num" min="0" max="100" step="0.1" value="16.0" oninput="evaluateAutoGrade()">
+                            </div>
+                            <div class="prd-field">
+                                <label for="qcMoisturePct">Moisture %</label>
+                                <input type="number" id="qcMoisturePct" class="prd-input prd-input-sm prd-num" min="0" max="100" step="0.1" value="78.0" oninput="evaluateAutoGrade()">
+                            </div>
+                            <div class="prd-field">
+                                <button type="button" class="prd-chip-btn prd-chip-btn-secondary is-sm" style="height: 31px; width: 100%; justify-content: center;" onclick="applyAutoGradeToPrimary()">
+                                    <i class="ph ph-sparkle" aria-hidden="true"></i>
+                                    <span>Apply Grade Tag</span>
+                                </button>
+                            </div>
+                            <div style="grid-column: 1 / -1; font-size: 11.5px; color: #475569;" id="dispAutoGradeReason">
+                                Rule check: Defect &le; 3%, Brix &ge; 14&deg; &rarr; Export Grade A.
+                            </div>
+                        </div>
+                    </details>
                 </div>
-
-                <!-- Operator / Chef Info -->
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                    <div class="prd-form-group">
-                        <label class="prd-form-label">Produced By (Lead Chef)</label>
-                        <input type="text" id="prdProducedBy" class="prd-form-control" value="{{ auth()->user()->full_name ?? auth()->user()->name ?? 'Executive Sous Chef' }}">
-                    </div>
-                    <div class="prd-form-group">
-                        <label class="prd-form-label">Verified By (QA / Sous)</label>
-                        <input type="text" id="prdVerifiedBy" class="prd-form-control" placeholder="Optional QA stamp">
-                    </div>
-                </div>
-
-                <!-- Quality Notes -->
-                <div class="prd-form-group">
-                    <label class="prd-form-label">Batch Notes & Sensory QC</label>
-                    <textarea id="prdQualityNotes" class="prd-form-control" style="height: 60px; padding: 8px 12px; resize: vertical;" placeholder="Organoleptic check, taste test notes, temperature log..."></textarea>
-                </div>
-
-                <!-- Cost Summary Card -->
-                <div style="background: #faf5ff; border: 1px solid #f3e8ff; border-radius: 12px; padding: 14px; margin-bottom: 16px;">
-                    <div style="display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px;">
-                        <span>Estimated Raw Materials:</span>
-                        <strong id="dispTotalRawCost">₱0.00</strong>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 4px;">
-                        <span>Labor & Overhead:</span>
-                        <strong id="dispLaborOverheadCost">₱0.00</strong>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 800; color: var(--prd-text-strong); border-top: 1px dashed #d8b4fe; padding-top: 6px; margin-top: 6px;">
-                        <span>Total Batch Cost:</span>
-                        <span style="color: var(--prd-primary);" id="dispTotalProductionCost">₱0.00</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--prd-text-muted); margin-top: 4px;">
-                        <span>Calculated Unit Cost:</span>
-                        <strong id="dispUnitProductionCost">₱0.00 / unit</strong>
-                    </div>
-                </div>
-
-                <!-- Submit Button -->
-                <button type="button" id="btnProduceBatch" class="hr-btn hr-btn-primary" style="width: 100%; height: 44px; font-size: 14px;" onclick="submitProductionBatch()">
-                    <i class="ph ph-check-circle"></i>
-                    <span>Produce & Complete Batch</span>
-                </button>
             </div>
 
-            <!-- Right Column: Live BOM Raw Materials Consumption & Stock Availability Grid -->
-            <div class="prd-form-card">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid #f1f5f9; padding-bottom: 12px;">
-                    <h3 class="prd-form-title" style="margin: 0; border: none; padding: 0;">
-                        <i class="ph ph-list-checks" style="color: var(--prd-primary);"></i>
-                        <span>BOM Recipe Components & Live Stock Lookup</span>
-                    </h3>
-                    <span class="hr-badge hr-badge-purple" id="dispIngredientCountBadge">0 Ingredients</span>
+            {{-- Right Sticky Cost & Mass Balance Accounting Panel --}}
+            <aside class="prd-studio-sidebar">
+                <div class="prd-card">
+                    <div class="prd-card-head">
+                        <h3 class="prd-card-title">
+                            <i class="ph ph-calculator" aria-hidden="true"></i>
+                            <span>Cost &amp; Mass Balance</span>
+                        </h3>
+                        <span class="prd-pill is-primary" id="dispYieldEfficiency">100.0% Yield</span>
+                    </div>
+
+                    <div class="prd-radar-grid">
+                        <div class="prd-radar-box">
+                            <div class="prd-radar-lbl">Raw Materials</div>
+                            <div class="prd-radar-val" id="dispTotalRawCost">&#8369;0.00</div>
+                        </div>
+                        <div class="prd-radar-box">
+                            <div class="prd-radar-lbl">Labor + Overhead</div>
+                            <div class="prd-radar-val" id="dispLaborOverheadCost">&#8369;0.00</div>
+                        </div>
+                        <div class="prd-radar-box">
+                            <div class="prd-radar-lbl">By-Product Credit</div>
+                            <div class="prd-radar-val" style="color: #047857;" id="dispByproductCredit">-&#8369;0.00</div>
+                        </div>
+                        <div class="prd-radar-box">
+                            <div class="prd-radar-lbl">Net Allocatable Cost</div>
+                            <div class="prd-radar-val" style="color: var(--prd-accent);" id="dispNetBatchCost">&#8369;0.00</div>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; border-top: 1px solid #f1f5f9; padding-top: 8px;">
+                        <div style="display: flex; justify-content: space-between; font-weight: 700; color: #334155;">
+                            <span>Output Mass Recovery</span>
+                            <span id="dispMassSummary">0 Good / 0 Scrap</span>
+                        </div>
+                        <div class="prd-mass-bar-track" id="dispMassBarTrack">
+                            <div style="width: 100%; background: var(--prd-grad);"></div>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #f1f5f9; padding-top: 8px;">
+                        <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b;">Unit Cost per Output / Grade</div>
+                        <div id="dispPerOutputCostList" style="display: flex; flex-direction: column; gap: 4px; font-size: 12px;">
+                            <span style="color: #94a3b8;">Select a BOM to preview unit valuation.</span>
+                        </div>
+                    </div>
+
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #334155; padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; cursor: pointer;">
+                        <input type="checkbox" id="prdAllowShortageOverride" style="accent-color: #e11d48;">
+                        <span>Supervisor Override (Allow Stock Shortage)</span>
+                    </label>
+
+                    <button type="button" id="btnProduceBatch" class="prd-chip-btn prd-chip-btn-primary" style="max-width: none; width: 100%; height: 42px; justify-content: center; font-size: 13.5px;" onclick="submitProductionBatch()">
+                        <i class="ph ph-check-circle" aria-hidden="true"></i>
+                        <span id="btnProduceBatchText">Post Production Batch</span>
+                    </button>
                 </div>
+            </aside>
+        </div>
+    </section>
 
-                <p style="font-size: 12.5px; color: var(--prd-text-muted); margin-top: -6px; margin-bottom: 14px;">
-                    Ingredient quantities automatically scale proportionally with planned batch output. Available stock is verified live from Central Inventory.
-                </p>
+    {{-- =======================================================================
+         TAB 3: QC HOLD & RE-GRADING QUEUE
+         ======================================================================= --}}
+    <section id="prdTabQc" class="rfq-tab-pane" role="tabpanel" style="display: none;">
+        <div class="prd-card">
+            <div class="prd-card-head">
+                <h3 class="prd-card-title">
+                    <i class="ph ph-shield-check" aria-hidden="true"></i>
+                    <span>Quarantine / QC Hold Queue (Pending Inspection Release)</span>
+                </h3>
+            </div>
+            <div class="prd-table-wrap">
+                <table class="prd-table">
+                    <thead>
+                        <tr>
+                            <th>Batch / Lot #</th>
+                            <th>Product &amp; Outputs</th>
+                            <th>Production Date</th>
+                            <th>QC Metrics</th>
+                            <th class="prd-num">Held Cost Value</th>
+                            <th style="text-align: right;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="prdQcHoldTbody"></tbody>
+                </table>
+            </div>
+        </div>
 
-                <div class="prd-table-wrapper">
+        <div class="prd-card">
+            <div class="prd-card-head">
+                <h3 class="prd-card-title">
+                    <i class="ph ph-arrows-left-right" aria-hidden="true"></i>
+                    <span>Completed Graded Lots — Shelf-Life Re-Grading &amp; Downgrade</span>
+                </h3>
+            </div>
+            <div class="prd-table-wrap">
+                <table class="prd-table">
+                    <thead>
+                        <tr>
+                            <th>Produced Lot #</th>
+                            <th>Output Item &amp; Grade</th>
+                            <th>Role</th>
+                            <th class="prd-num">Quantity</th>
+                            <th class="prd-num">Unit Cost</th>
+                            <th>Expiry</th>
+                            <th style="text-align: right;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="prdRegradeTbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    {{-- =======================================================================
+         TAB 4: YIELD, GRADE ANALYTICS & BIDIRECTIONAL LOT TRACEABILITY
+         ======================================================================= --}}
+    <section id="prdTabAnalytics" class="rfq-tab-pane" role="tabpanel" style="display: none;">
+        <div class="rfq-kpi-grid" aria-label="OEE & Manufacturing KPIs">
+            <div class="rfq-kpi-card">
+                <div class="rfq-kpi-header"><span class="rfq-kpi-label">OEE Score</span><span class="rfq-kpi-icon"><i class="ph ph-lightning" aria-hidden="true"></i></span></div>
+                <div class="rfq-kpi-val" id="anOeePct">100.0%</div>
+                <div class="rfq-kpi-sub" id="anOeeSub">Avail &times; Perf &times; Quality</div>
+            </div>
+            <div class="rfq-kpi-card">
+                <div class="rfq-kpi-header"><span class="rfq-kpi-label">Availability</span><span class="rfq-kpi-icon awarded"><i class="ph ph-clock" aria-hidden="true"></i></span></div>
+                <div class="rfq-kpi-val" id="anAvailPct">100.0%</div>
+                <div class="rfq-kpi-sub" id="anDowntimeSub">0 mins logged downtime</div>
+            </div>
+            <div class="rfq-kpi-card">
+                <div class="rfq-kpi-header"><span class="rfq-kpi-label">Performance</span><span class="rfq-kpi-icon"><i class="ph ph-trend-up" aria-hidden="true"></i></span></div>
+                <div class="rfq-kpi-val" id="anPerfPct">100.0%</div>
+                <div class="rfq-kpi-sub">Total recovery vs planned</div>
+            </div>
+            <div class="rfq-kpi-card">
+                <div class="rfq-kpi-header"><span class="rfq-kpi-label">First-Pass Quality</span><span class="rfq-kpi-icon"><i class="ph ph-seal-check" aria-hidden="true"></i></span></div>
+                <div class="rfq-kpi-val" id="anQualPct">100.0%</div>
+                <div class="rfq-kpi-sub">Good output vs good + scrap</div>
+            </div>
+        </div>
+
+        <div class="prd-studio-layout" style="grid-template-columns: 1fr 1fr;">
+            <div class="prd-card">
+                <div class="prd-card-head">
+                    <h3 class="prd-card-title"><i class="ph ph-chart-bar" aria-hidden="true"></i><span>Output &amp; Grade Distribution</span></h3>
+                </div>
+                <div id="anGradeDistContainer" style="display: flex; flex-direction: column; gap: 10px;"></div>
+            </div>
+
+            <div class="prd-card">
+                <div class="prd-card-head">
+                    <h3 class="prd-card-title"><i class="ph ph-coins" aria-hidden="true"></i><span>Cost per Unit by Output &amp; Grade</span></h3>
+                </div>
+                <div class="prd-table-wrap">
                     <table class="prd-table">
                         <thead>
                             <tr>
-                                <th>SKU</th>
-                                <th>Raw Material / Ingredient</th>
-                                <th style="text-align: right;">Required Qty</th>
-                                <th style="text-align: right;">Stock On-Hand</th>
-                                <th style="text-align: center;">Stock Status</th>
-                                <th style="text-align: right;">Unit Cost</th>
-                                <th style="text-align: right;">Line Total</th>
+                                <th>SKU / Grade</th>
+                                <th>Role</th>
+                                <th class="prd-num">Total Qty</th>
+                                <th class="prd-num">Avg Unit Cost</th>
                             </tr>
                         </thead>
-                        <tbody id="prdIngredientsTbody">
-                            <tr>
-                                <td colspan="7" style="text-align: center; color: var(--prd-text-muted); padding: 30px;">
-                                    Please select a Target Finished Product on the left to load its Bill of Materials recipe.
-                                </td>
-                            </tr>
-                        </tbody>
+                        <tbody id="anCostByGradeTbody"></tbody>
                     </table>
                 </div>
             </div>
         </div>
-    </div>
 
-    <!-- =========================================================================
-         TAB 3: BOM RECIPE REFERENCE CATALOG
-         ========================================================================= -->
-    <div class="prd-tab-panel" id="tab-bom-catalog">
-        <div class="prd-card-strip" style="padding: 20px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
-                <div>
-                    <h3 style="margin: 0; font-family: 'Outfit', sans-serif; font-size: 1.15rem; font-weight: 700; color: var(--prd-text-strong);">Active Bill of Materials Formulas</h3>
-                    <p style="margin: 2px 0 0 0; font-size: 12.5px; color: var(--prd-text-muted);">Standard recipes configured in the database linking finished items to raw ingredients.</p>
+        <div class="prd-card">
+            <div class="prd-card-head">
+                <h3 class="prd-card-title"><i class="ph ph-git-commit" aria-hidden="true"></i><span>Bidirectional Batch / Lot Traceability Search</span></h3>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <input type="text" id="prdTraceLotInput" class="prd-input prd-input-sm" style="width: 240px;" aria-label="Lot number or Production work order to trace" placeholder="Enter LOT-FARM-01 or LOT-PRD-...">
+                    <button type="button" class="prd-chip-btn prd-chip-btn-primary is-sm" onclick="runLotTraceabilitySearch()">
+                        <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+                        <span>Trace Lot</span>
+                    </button>
                 </div>
-                <a href="{{ route('inventory.recipe-management') }}" class="hr-btn hr-btn-secondary">
-                    <i class="ph ph-pencil-simple"></i>
-                    <span>Configure in Recipe Management</span>
-                </a>
             </div>
-
-            <div class="prd-table-wrapper">
-                <table class="prd-table">
-                    <thead>
-                        <tr>
-                            <th>BOM Code</th>
-                            <th>Finished Product</th>
-                            <th>Category</th>
-                            <th style="text-align: right;">Standard Yield</th>
-                            <th style="text-align: right;">Raw Material Cost</th>
-                            <th style="text-align: right;">Labor + Overhead</th>
-                            <th style="text-align: right;">Total Cost</th>
-                            <th style="text-align: right;">Selling Price</th>
-                            <th style="text-align: center;">Margin %</th>
-                            <th style="text-align: right;">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody id="prdBomCatalogTbody">
-                        <!-- Populated dynamically via JS -->
-                    </tbody>
-                </table>
+            <div id="prdTraceResultContainer" style="font-size: 12.5px; color: #64748b;">
+                Enter any raw material supplier lot number or finished grade lot number to trace backward to ingredients or forward to finished batches &amp; ledger entries.
             </div>
         </div>
+    </section>
+
+    {{-- Reusable Top-Layer Searchable Picker Popover --}}
+    <div id="prdPickerPopover" class="prd-picker-popover" role="dialog" aria-label="Search Catalog" hidden>
+        <div class="prd-picker-search-wrap">
+            <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+            <input type="text" id="prdPickerSearchInput" class="prd-picker-search-input" aria-label="Search BOM, SKU, or item" placeholder="Search BOM, SKU, or item..." autocomplete="off">
+        </div>
+        <div class="prd-picker-list" id="prdPickerList" role="listbox"></div>
     </div>
 
+    <div class="prd-toast-container" id="prdToastContainer" aria-live="polite"></div>
 </div>
 
-<!-- =========================================================================
-     MODAL: PRINTABLE KITCHEN BATCH WORK ORDER TICKET
-     ========================================================================= -->
+{{-- MODAL: PRINTABLE MULTI-OUTPUT WORK ORDER TICKET --}}
 <div class="prd-modal-backdrop" id="prdTicketModal">
     <div class="prd-modal-content" id="printableBatchTicket">
-        <div style="padding: 24px; border-bottom: 1px solid var(--prd-border); display: flex; justify-content: space-between; align-items: center;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-                <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(147, 51, 234, 0.12); color: #9333ea; display: flex; align-items: center; justify-content: center; font-size: 22px;">
-                    <i class="ph ph-receipt"></i>
-                </div>
-                <div>
-                    <h3 style="margin: 0; font-family: 'Outfit', sans-serif; font-size: 1.2rem; font-weight: 700; color: var(--prd-text-strong);" id="modalTicketTitle">Kitchen Production Work Order</h3>
-                    <span style="font-size: 12px; color: var(--prd-text-muted);" id="modalTicketBatchNo">PRD-20261005-0001</span>
-                </div>
+        <div style="padding: 18px 22px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #0f172a;" id="modalTicketTitle">Manufacturing Work Order Ticket</h3>
+                <span style="font-size: 12px; color: #64748b;" id="modalTicketBatchNo">PRD-0000</span>
             </div>
             <div style="display: flex; gap: 8px;">
-                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="window.print()">
-                    <i class="ph ph-printer"></i>
-                    <span>Print Ticket</span>
-                </button>
-                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="closePrdTicketModal()">
-                    <i class="ph ph-x"></i>
-                </button>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="window.print()"><i class="ph ph-printer"></i> Print</button>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="closePrdTicketModal()"><i class="ph ph-x"></i></button>
             </div>
         </div>
+        <div style="padding: 18px 22px; display: flex; flex-direction: column; gap: 14px;" id="modalTicketBody"></div>
+    </div>
+</div>
 
-        <div style="padding: 24px; display: flex; flex-direction: column; gap: 18px;">
-            <!-- Metadata Grid -->
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; background: #faf5ff; padding: 14px; border-radius: 12px; border: 1px solid #f3e8ff; font-size: 12px;">
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Finished Item:</span>
-                    <strong style="color: var(--prd-text-strong); font-size: 13px;" id="modalTicketProduct">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Batch Lot Number:</span>
-                    <strong style="font-family: monospace; color: var(--prd-primary);" id="modalTicketLot">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Station / Prep Line:</span>
-                    <strong id="modalTicketStation">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Planned Output:</span>
-                    <strong id="modalTicketPlanned">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Actual Yield Produced:</span>
-                    <strong style="color: #059669;" id="modalTicketActual">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Yield Efficiency:</span>
-                    <strong id="modalTicketEfficiency">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Production Date:</span>
-                    <strong id="modalTicketDate">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Shelf Life Expiry:</span>
-                    <strong id="modalTicketExpiry">-</strong>
-                </div>
-                <div>
-                    <span style="color: var(--prd-text-muted); display: block;">Prepared By:</span>
-                    <strong id="modalTicketChef">-</strong>
-                </div>
-            </div>
-
-            <!-- Scaled Ingredients Table -->
-            <h4 style="margin: 0; font-size: 13px; font-weight: 700; color: var(--prd-text-strong);">Raw Materials & Ingredients Consumed</h4>
-            <div class="prd-table-wrapper">
-                <table class="prd-table">
-                    <thead>
-                        <tr>
-                            <th>SKU</th>
-                            <th>Raw Ingredient</th>
-                            <th style="text-align: right;">Consumed Qty</th>
-                            <th style="text-align: right;">Unit Cost</th>
-                            <th style="text-align: right;">Total Cost</th>
-                        </tr>
-                    </thead>
-                    <tbody id="modalTicketItemsTbody">
-                        <!-- Populated dynamically -->
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Signatures Section -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 20px; padding-top: 20px; border-top: 1px dashed #cbd5e1;">
-                <div style="text-align: center;">
-                    <div style="border-bottom: 1px solid #475569; height: 35px; margin-bottom: 6px;"></div>
-                    <span style="font-size: 11px; color: var(--prd-text-muted); text-transform: uppercase;">Lead Cook / Kitchen Operator Signature</span>
-                </div>
-                <div style="text-align: center;">
-                    <div style="border-bottom: 1px solid #475569; height: 35px; margin-bottom: 6px;"></div>
-                    <span style="font-size: 11px; color: var(--prd-text-muted); text-transform: uppercase;">Executive Sous Chef / QA Inspector Sign-Off</span>
-                </div>
-            </div>
+{{-- MODAL: QC INSPECTION RELEASE --}}
+<div class="prd-modal-backdrop" id="prdQcReleaseModal">
+    <div class="prd-modal-content" style="max-width: 520px;">
+        <div style="padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="margin: 0; font-size: 15px; font-weight: 800;">QC Inspection &amp; Stock Release</h3>
+            <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="closePrdModal('prdQcReleaseModal')"><i class="ph ph-x"></i></button>
         </div>
+        <form onsubmit="submitQcRelease(event)" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;">
+            <input type="hidden" id="qcReleaseOrderId">
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+                <div class="prd-field"><label for="qcRelDefect">Defect %</label><input type="number" step="0.1" min="0" max="100" id="qcRelDefect" class="prd-input prd-input-sm" value="1.0"></div>
+                <div class="prd-field"><label for="qcRelBrix">Brix (&deg;)</label><input type="number" step="0.1" min="0" max="100" id="qcRelBrix" class="prd-input prd-input-sm" value="15.0"></div>
+                <div class="prd-field"><label for="qcRelMoisture">Moisture %</label><input type="number" step="0.1" min="0" max="100" id="qcRelMoisture" class="prd-input prd-input-sm" value="78.0"></div>
+            </div>
+            <div class="prd-field"><label for="qcRelVerifiedBy">QA Inspector</label><input type="text" id="qcRelVerifiedBy" class="prd-input prd-input-sm" value="{{ auth()->user()->name ?? 'QA Inspector' }}" required></div>
+            <div class="prd-field"><label for="qcRelNotes">QC Release Notes</label><input type="text" id="qcRelNotes" class="prd-input prd-input-sm" aria-label="QC Release Notes" placeholder="Passed visual, brix, and sensory inspection"></div>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="closePrdModal('prdQcReleaseModal')">Cancel</button>
+                <button type="submit" class="hr-btn hr-btn-primary hr-btn-sm">Approve &amp; Release to Stock</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{{-- MODAL: RE-GRADE / DOWNGRADE OUTPUT --}}
+<div class="prd-modal-backdrop" id="prdRegradeModal">
+    <div class="prd-modal-content" style="max-width: 520px;">
+        <div style="padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+            <h3 style="margin: 0; font-size: 15px; font-weight: 800;">Re-Grade / Downgrade Produced Lot</h3>
+            <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="closePrdModal('prdRegradeModal')"><i class="ph ph-x"></i></button>
+        </div>
+        <form onsubmit="submitRegradeOutput(event)" style="padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;">
+            <input type="hidden" id="regradeOrderId">
+            <input type="hidden" id="regradeSourceOutputId">
+            <div style="font-size: 12px; color: #475569; background: #f8fafc; padding: 8px 10px; border-radius: 8px; border: 1px solid #e2e8f0;" id="regradeSourceSummary">—</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <div class="prd-field"><label>Quantity to Re-Grade</label><input type="number" step="0.0001" min="0.0001" id="regradeQty" class="prd-input prd-input-sm" required></div>
+                <div class="prd-field"><label>New Grade Label</label><input type="text" id="regradeGradeLabel" class="prd-input prd-input-sm" value="Grade B (Local)" required></div>
+            </div>
+            <div class="prd-field">
+                <label>Target Item / Grade SKU</label>
+                <select id="regradeTargetItemId" class="prd-select prd-select-sm"></select>
+            </div>
+            <div class="prd-field"><label>Adjusted Unit Valuation (&#8369;)</label><input type="number" step="0.01" min="0" id="regradeUnitCost" class="prd-input prd-input-sm"></div>
+            <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="closePrdModal('prdRegradeModal')">Cancel</button>
+                <button type="submit" class="hr-btn hr-btn-primary hr-btn-sm">Post Re-Grade Adjustment</button>
+            </div>
+        </form>
     </div>
 </div>
 @endsection
-

@@ -21,10 +21,12 @@ class ProcurementVendor extends Model
         'tax_id',
         'payment_terms',
         'sourcing_channel',
+        'profile_meta',
         'is_active',
     ];
 
     protected $casts = [
+        'profile_meta' => 'array',
         'is_active' => 'boolean',
     ];
 

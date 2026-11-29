@@ -585,6 +585,7 @@ class BusinessSettingsController extends Controller
         $validated['auto_post_interbranch_gl'] = $request->has('auto_post_interbranch_gl') ? $request->boolean('auto_post_interbranch_gl') : true;
 
         $branch = Branch::create($validated);
+        app(\App\Services\InventoryWarehouseService::class)->ensureDefaultWarehouseForBranch($branch);
         AuditLogger::log('Create', 'Branches', $branch->branch_id, "Created branch '{$branch->branch_name}' ({$branch->branch_code})");
 
         if ($request->boolean('from_companies_branches')) {

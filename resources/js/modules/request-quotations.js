@@ -93,281 +93,13 @@ function getStageDefaultColumns(stage) {
 }
 
 // Seeded Item Master Dictionary (Synced with RMS Inventory Catalog)
-const ITEM_MASTER_DICTIONARY = [
-    { sku: 'RAW-301', name: 'Barista Whole Fresh Milk', specs: '100% Pure Cow Fresh Chilled Milk', unit: 'Liter', defaultCost: 85.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-302', name: 'Arabica Espresso Beans (Single Origin)', specs: 'Medium-Dark Roast, Highland Benguet Arabica', unit: 'Kg', defaultCost: 550.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-303', name: 'French Butter Blocks Unsalted', specs: '82% Butterfat Culinary Grade', unit: 'Pc', defaultCost: 120.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-304', name: 'Cheddar Melt Shredded Cheese', specs: 'High-Melt Blend for Burgers & Pasta', unit: 'Kg', defaultCost: 320.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-305', name: 'Culinary Whipping Cream 35%', specs: 'UHT Animal Fat Whipping Cream', unit: 'Liter', defaultCost: 180.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-306', name: 'All-Purpose Wheat Flour', specs: 'Unbleached Baking Wheat Flour', unit: 'Kg', defaultCost: 39.20, category: 'Raw Ingredients' },
-    { sku: 'RAW-307', name: 'Farm Fresh Table Eggs XL', specs: 'Grade A Farm Fresh Eggs Tray of 30', unit: 'Pc', defaultCost: 7.50, category: 'Raw Ingredients' },
-    { sku: 'RAW-308', name: 'US Choice Ribeye Beef Primal', specs: 'Grain-Fed Chilled Steer Cut', unit: 'Kg', defaultCost: 840.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-309', name: 'Pork Belly Skin-On Slab', specs: 'Fresh Local Triple-A Liempo Cut', unit: 'Kg', defaultCost: 340.00, category: 'Raw Ingredients' },
-    { sku: 'PKG-501', name: 'Hot Coffee Paper Cups 12oz', specs: 'Double-Wall Insulated Kraft Paper', unit: 'Pc', defaultCost: 4.50, category: 'Packaging' },
-    { sku: 'PKG-502', name: 'Kraft Takeout Food Boxes', specs: 'Greaseproof Food Grade Hinged Clamshell', unit: 'Pc', defaultCost: 8.20, category: 'Packaging' }
-];
+const ITEM_MASTER_DICTIONARY = [];
 
 // Seeded Approved Vendor Partners (Synced with Vendor Masterlist v6)
-const SEEDED_VENDORS = [
-    {
-        id: "VND-SAN-002",
-        code: "VND-SAN-002",
-        legalName: "San Miguel Pure Foods Company Inc.",
-        tradeName: "San Miguel Foods",
-        location: "Mandaluyong City, Metro Manila",
-        email: "orders.foodservice@sanmiguel.com.ph",
-        tin: "000-112-899-000-VAT",
-        address: "San Miguel Head Office Complex, 40 San Miguel Ave, Mandaluyong City, 1550",
-        category: "Raw Ingredients",
-        paymentTerms: "Net 30 Days",
-        leadTimeDays: 3,
-        contacts: [
-            { name: "Patricia Lim", title: "Key Foodservice Account Exec", phone: "+63 917 882 1044", email: "patricia.lim@sanmiguel.com.ph", role: "sales" }
-        ]
-    },
-    {
-        id: "VND-ROB-003",
-        code: "VND-ROB-003",
-        legalName: "Universal Robina Corporation",
-        tradeName: "URC Agro-Industrial Group",
-        location: "Quezon City, Philippines",
-        email: "commercial.sales@urc.com.ph",
-        tin: "000-451-223-000-VAT",
-        address: "Tera Tower, Bridgetowne, E. Rodriguez Jr. Ave, Quezon City, 1110",
-        category: "Raw Ingredients",
-        paymentTerms: "Net 30 Days",
-        leadTimeDays: 4,
-        contacts: [
-            { name: "Carlos Mendoza", title: "Institutional Accounts Officer", phone: "+63 918 334 5591", email: "carlos.mendoza@urc.com.ph", role: "sales" }
-        ]
-    },
-    {
-        id: "VND-ECO-004",
-        code: "VND-ECO-004",
-        legalName: "EcoPack Solutions Philippines Corp.",
-        tradeName: "EcoPack Packaging",
-        location: "Valenzuela City, Metro Manila",
-        email: "sales@ecopack.ph",
-        tin: "008-992-145-000-VAT",
-        address: "14 Industrial Ave, Karuhatan, Valenzuela City, 1441",
-        category: "Packaging",
-        paymentTerms: "Net 15 Days",
-        leadTimeDays: 2,
-        contacts: [
-            { name: "Grace Villanueva", title: "Client Solutions Specialist", phone: "+63 920 918 2234", email: "grace@ecopack.ph", role: "sales" }
-        ]
-    },
-    {
-        id: "VND-MER-001",
-        code: "VND-MER-001",
-        legalName: "Manila Electric Company",
-        tradeName: "Meralco Power Systems",
-        location: "Ortigas Center, Pasig City",
-        email: "corporate.accounts@meralco.com.ph",
-        tin: "000-101-528-000-VAT",
-        address: "Lopez Building, Meralco Center, Ortigas Ave, Pasig City, 1600",
-        category: "Services",
-        paymentTerms: "Net 15 Days",
-        leadTimeDays: 1,
-        contacts: [
-            { name: "Engr. Marco Santos", title: "Industrial Key Account Manager", phone: "+63 917 554 9011", email: "marco.santos@meralco.com.ph", role: "sales" }
-        ]
-    }
-];
+const SEEDED_VENDORS = [];
 
 // Seeded Requests for Quotation Directory (Synced with Procurement Ledger & RFQ Overview Status Spec)
-const SEEDED_RFQS = [
-    {
-        rfqNumber: 'RFQ-2026-0038',
-        rfqDate: '2026-09-24',
-        companyId: 'CMP-001',
-        companyName: 'RMS Holdings Philippines Corp.',
-        branchId: 'BR-01',
-        branchName: 'Makati Central Flagship',
-        shipToWarehouseId: 'WH-MAIN',
-        shipToWarehouseName: 'Central Commissary - Main Cold Dock',
-        vendorId: 'VND-SAN-002',
-        vendorName: 'San Miguel Pure Foods Company Inc.',
-        vendorTradeName: 'San Miguel Foods',
-        vendorEmail: 'orders.foodservice@sanmiguel.com.ph',
-        vendorPhone: '+63 917 882 1044',
-        vendorContactId: 'VNC-002',
-        vendorContactPerson: 'Patricia Lim',
-        vendorContactTitle: 'Key Foodservice Exec',
-        vendorAddress: '40 San Miguel Ave, Mandaluyong City',
-        submissionDeadline: '2026-10-01',
-        quoteValidUntilDate: '2026-10-15',
-        rfqRequestedDeliveryDate: '2026-10-06',
-        rfqCurrencyCode: 'PHP',
-        rfqPaymentTermsCode: 'Net 30 Days',
-        rfqIncotermsCode: 'FOB',
-        rfqEstimatedTotalAmount: 34600.00,
-        rfqQuotedTotalAmount: 34600.00,
-        rfqStatus: 'Awarded',
-        rfqApprovalStatus: 'APPROVED',
-        approvalRequestId: 'APR-2026-0088',
-        rfqAwardApprovalStatus: 'APPROVED',
-        awardApprovalRequestId: 'AWD-2026-0038',
-        rfqNotes: 'Cold-chain delivery certificates required for all meat products.',
-        rfqCreatedBy: 'USR-BUYER-01',
-        rfqCreatedAt: '2026-09-24 09:30:00',
-        rfqUpdatedBy: 'USR-MGR-02',
-        rfqUpdatedAt: '2026-10-01 14:15:00',
-        dateIssued: '2026-09-24',
-        dueDate: '2026-10-01',
-        expectedDelivery: '2026-10-06',
-        paymentTerms: 'Net 30 Days',
-        deliveryLocation: 'Central Commissary - Main Cold Dock',
-        specialInstructions: 'Cold-chain delivery certificates required for all meat products.',
-        status: 'Awarded',
-        items: [
-            { lineNumber: 1, itemId: 'RAW-308', name: 'US Choice Ribeye Beef Primal', specs: 'Grain-Fed Chilled Steer Cut', category: 'Raw Ingredients', purchaseUomCode: 'Kg', unit: 'Kg', requestedQuantity: 25.0, quantity: 25.0, targetUnitPrice: 800.0, targetPrice: 800.0, quotedUnitPrice: 840.0, quotedLineTotal: 21000.0, leadTimeDays: 3, isAwarded: true, rfqLineNotes: 'Chilled 2-4°C, Box packaging', rfqLineCreatedBy: 'USR-BUYER-01', rfqLineCreatedAt: '2026-09-24 09:35:00', rfqLineUpdatedBy: 'USR-MGR-02', rfqLineUpdatedAt: '2026-09-28 11:20:00' },
-            { lineNumber: 2, itemId: 'RAW-309', name: 'Pork Belly Skin-On Slab', specs: 'Fresh Local Triple-A Liempo Cut', category: 'Raw Ingredients', purchaseUomCode: 'Kg', unit: 'Kg', requestedQuantity: 40.0, quantity: 40.0, targetUnitPrice: 320.0, targetPrice: 320.0, quotedUnitPrice: 340.0, quotedLineTotal: 13600.0, leadTimeDays: 2, isAwarded: true, rfqLineNotes: 'Triple-A NMIS Inspection Certificate', rfqLineCreatedBy: 'USR-BUYER-01', rfqLineCreatedAt: '2026-09-24 09:36:00', rfqLineUpdatedBy: 'USR-MGR-02', rfqLineUpdatedAt: '2026-09-28 11:20:00' }
-        ]
-    },
-    {
-        rfqNumber: 'RFQ-2026-0039',
-        rfqDate: '2026-09-26',
-        companyId: 'CMP-001',
-        companyName: 'RMS Holdings Philippines Corp.',
-        branchId: 'BR-02',
-        branchName: 'BGC High Street Hub',
-        shipToWarehouseId: 'WH-DRY',
-        shipToWarehouseName: 'Central Warehouse - Dry Storage',
-        vendorId: 'VND-ROB-003',
-        vendorName: 'Universal Robina Corporation',
-        vendorTradeName: 'URC Agro-Industrial Group',
-        vendorEmail: 'commercial.sales@urc.com.ph',
-        vendorPhone: '+63 918 334 5591',
-        vendorContactId: 'VNC-003',
-        vendorContactPerson: 'Carlos Mendoza',
-        vendorContactTitle: 'Institutional Accounts Officer',
-        vendorAddress: 'Tera Tower, Bridgetowne, Quezon City',
-        submissionDeadline: '2026-10-03',
-        quoteValidUntilDate: '2026-10-24',
-        rfqRequestedDeliveryDate: '2026-10-08',
-        rfqCurrencyCode: 'PHP',
-        rfqPaymentTermsCode: 'Net 30 Days',
-        rfqIncotermsCode: 'DDP',
-        rfqEstimatedTotalAmount: 5880.00,
-        rfqQuotedTotalAmount: 5880.00,
-        rfqStatus: 'Quotation Received',
-        rfqApprovalStatus: 'PENDING',
-        approvalRequestId: 'APR-2026-0091',
-        rfqAwardApprovalStatus: 'NOT_REQUIRED',
-        awardApprovalRequestId: '',
-        rfqNotes: 'Palletized delivery with stretch shrink wrap.',
-        rfqCreatedBy: 'USR-BUYER-02',
-        rfqCreatedAt: '2026-09-26 10:15:00',
-        rfqUpdatedBy: 'USR-BUYER-02',
-        rfqUpdatedAt: '2026-10-02 16:40:00',
-        dateIssued: '2026-09-26',
-        dueDate: '2026-10-03',
-        expectedDelivery: '2026-10-08',
-        paymentTerms: 'Net 30 Days',
-        deliveryLocation: 'Central Warehouse - Dry Storage',
-        specialInstructions: 'Palletized delivery with stretch shrink wrap.',
-        status: 'Quotation Received',
-        items: [
-            { lineNumber: 1, itemId: 'RAW-306', name: 'All-Purpose Wheat Flour', specs: 'Unbleached Baking Wheat Flour', category: 'Raw Ingredients', purchaseUomCode: 'Kg', unit: 'Kg', requestedQuantity: 150.0, quantity: 150.0, targetUnitPrice: 38.0, targetPrice: 38.0, quotedUnitPrice: 39.2, quotedLineTotal: 5880.0, leadTimeDays: 4, isAwarded: false, rfqLineNotes: 'Dry clean paper sacks 25kg each', rfqLineCreatedBy: 'USR-BUYER-02', rfqLineCreatedAt: '2026-09-26 10:16:00', rfqLineUpdatedBy: 'USR-BUYER-02', rfqLineUpdatedAt: '2026-10-02 16:40:00' }
-        ]
-    },
-    {
-        rfqNumber: 'RFQ-2026-0040',
-        rfqDate: '2026-09-28',
-        companyId: 'CMP-002',
-        companyName: 'Apex Food Services Inc.',
-        branchId: 'BR-01',
-        branchName: 'Makati Central Flagship',
-        shipToWarehouseId: 'WH-MAIN',
-        shipToWarehouseName: 'Central Commissary - Main Dock',
-        vendorId: 'VND-ECO-004',
-        vendorName: 'EcoPack Solutions Philippines Corp.',
-        vendorTradeName: 'EcoPack Packaging',
-        vendorEmail: 'sales@ecopack.ph',
-        vendorPhone: '+63 920 918 2234',
-        vendorContactId: 'VNC-004',
-        vendorContactPerson: 'Grace Villanueva',
-        vendorContactTitle: 'Client Solutions Specialist',
-        vendorAddress: '14 Industrial Ave, Valenzuela City',
-        submissionDeadline: '2026-10-05',
-        quoteValidUntilDate: '2026-10-30',
-        rfqRequestedDeliveryDate: '2026-10-10',
-        rfqCurrencyCode: 'PHP',
-        rfqPaymentTermsCode: 'Net 15 Days',
-        rfqIncotermsCode: 'FOB',
-        rfqEstimatedTotalAmount: 17200.00,
-        rfqQuotedTotalAmount: 17200.00,
-        rfqStatus: 'Quote Requested',
-        rfqApprovalStatus: 'APPROVED',
-        approvalRequestId: 'APR-2026-0095',
-        rfqAwardApprovalStatus: 'PENDING',
-        awardApprovalRequestId: '',
-        rfqNotes: 'Biodegradable certification required for takeaway boxes.',
-        rfqCreatedBy: 'USR-BUYER-01',
-        rfqCreatedAt: '2026-09-28 14:00:00',
-        rfqUpdatedBy: 'USR-BUYER-01',
-        rfqUpdatedAt: '2026-09-28 14:30:00',
-        dateIssued: '2026-09-28',
-        dueDate: '2026-10-05',
-        expectedDelivery: '2026-10-10',
-        paymentTerms: 'Net 15 Days',
-        deliveryLocation: 'Central Commissary - Main Dock',
-        specialInstructions: 'Biodegradable certification required for takeaway boxes.',
-        status: 'Quote Requested',
-        items: [
-            { lineNumber: 1, itemId: 'PKG-501', name: 'Hot Coffee Paper Cups 12oz', specs: 'Double-Wall Insulated Kraft Paper', category: 'Packaging', purchaseUomCode: 'Pc', unit: 'Pc', requestedQuantity: 2000.0, quantity: 2000.0, targetUnitPrice: 4.2, targetPrice: 4.2, quotedUnitPrice: 4.5, quotedLineTotal: 9000.0, leadTimeDays: 2, isAwarded: false, rfqLineNotes: 'Carton box of 1000 pcs', rfqLineCreatedBy: 'USR-BUYER-01', rfqLineCreatedAt: '2026-09-28 14:05:00', rfqLineUpdatedBy: 'USR-BUYER-01', rfqLineUpdatedAt: '2026-09-28 14:05:00' },
-            { lineNumber: 2, itemId: 'PKG-502', name: 'Kraft Takeout Food Boxes', specs: 'Greaseproof Food Grade Hinged Clamshell', category: 'Packaging', purchaseUomCode: 'Pc', unit: 'Pc', requestedQuantity: 1000.0, quantity: 1000.0, targetUnitPrice: 8.0, targetPrice: 8.0, quotedUnitPrice: 8.2, quotedLineTotal: 8200.0, leadTimeDays: 2, isAwarded: false, rfqLineNotes: 'Certified biodegradable embossed stamp', rfqLineCreatedBy: 'USR-BUYER-01', rfqLineCreatedAt: '2026-09-28 14:06:00', rfqLineUpdatedBy: 'USR-BUYER-01', rfqLineUpdatedAt: '2026-09-28 14:06:00' }
-        ]
-    },
-    {
-        rfqNumber: 'RFQ-2026-0041',
-        rfqDate: '2026-09-29',
-        companyId: 'CMP-001',
-        companyName: 'RMS Holdings Philippines Corp.',
-        branchId: 'BR-01',
-        branchName: 'Makati Central Flagship',
-        shipToWarehouseId: 'WH-MAIN',
-        shipToWarehouseName: 'Branch 1 - Makati Flagship',
-        vendorId: 'VND-MER-001',
-        vendorName: 'Manila Electric Company',
-        vendorTradeName: 'Meralco Power Systems',
-        vendorEmail: 'corporate.accounts@meralco.com.ph',
-        vendorPhone: '+63 917 554 9011',
-        vendorContactId: 'VNC-001',
-        vendorContactPerson: 'Engr. Marco Santos',
-        vendorContactTitle: 'Industrial Key Account Manager',
-        vendorAddress: 'Lopez Building, Meralco Center, Pasig City',
-        submissionDeadline: '2026-10-06',
-        quoteValidUntilDate: '2026-10-25',
-        rfqRequestedDeliveryDate: '2026-10-12',
-        rfqCurrencyCode: 'PHP',
-        rfqPaymentTermsCode: 'Net 15 Days',
-        rfqIncotermsCode: 'CIF',
-        rfqEstimatedTotalAmount: 8500.00,
-        rfqQuotedTotalAmount: 8500.00,
-        rfqStatus: 'Draft',
-        rfqApprovalStatus: 'PENDING',
-        approvalRequestId: '',
-        rfqAwardApprovalStatus: 'NOT_REQUIRED',
-        awardApprovalRequestId: '',
-        rfqNotes: 'Kitchen electrical submeter upgrade quotation and transformer service.',
-        rfqCreatedBy: 'USR-BUYER-03',
-        rfqCreatedAt: '2026-09-29 11:00:00',
-        rfqUpdatedBy: 'USR-BUYER-03',
-        rfqUpdatedAt: '2026-09-29 11:00:00',
-        dateIssued: '2026-09-29',
-        dueDate: '2026-10-06',
-        expectedDelivery: '2026-10-12',
-        paymentTerms: 'Net 15 Days',
-        deliveryLocation: 'Branch 1 - Makati Flagship',
-        specialInstructions: 'Kitchen electrical submeter upgrade quotation and transformer service.',
-        status: 'Draft',
-        items: [
-            { lineNumber: 1, itemId: 'RAW-301', name: 'Barista Whole Fresh Milk', specs: '100% Pure Cow Fresh Chilled Milk', category: 'Raw Ingredients', purchaseUomCode: 'Liter', unit: 'Liter', requestedQuantity: 100.0, quantity: 100.0, targetUnitPrice: 85.0, targetPrice: 85.0, quotedUnitPrice: 85.0, quotedLineTotal: 8500.0, leadTimeDays: 1, isAwarded: false, rfqLineNotes: 'Daily early morning delivery', rfqLineCreatedBy: 'USR-BUYER-03', rfqLineCreatedAt: '2026-09-29 11:05:00', rfqLineUpdatedBy: 'USR-BUYER-03', rfqLineUpdatedAt: '2026-09-29 11:05:00' }
-        ]
-    }
-];
+const SEEDED_RFQS = [];
 
 function getLinkedPoNumberForRfq(rfq) {
     if (!rfq) return '';
@@ -678,7 +410,7 @@ document.addEventListener('DOMContentLoaded', () => {
  * Hydrate AppStore from Local Database or Seeded Sources
  */
 function initAppStore() {
-    // 1. Vendors
+    // 1. Vendors (server-authoritative)
     if (Array.isArray(serverVendors) && serverVendors.length > 0) {
         window.AppStore.vendors = serverVendors.map(v => ({
             id: v.vendor_code || v.vendor_id || v.id,
@@ -707,19 +439,10 @@ function initAppStore() {
             ]
         }));
     } else {
-        const storedVendors = localStorage.getItem('rms_vendor_database_v6');
-        if (storedVendors) {
-            try {
-                window.AppStore.vendors = JSON.parse(storedVendors);
-            } catch (e) {
-                window.AppStore.vendors = SEEDED_VENDORS;
-            }
-        } else {
-            window.AppStore.vendors = SEEDED_VENDORS;
-        }
+        window.AppStore.vendors = [];
     }
 
-    // 2. Item Master Products
+    // 2. Item Master Products (server-authoritative)
     if (Array.isArray(serverItems) && serverItems.length > 0) {
         window.AppStore.itemMaster = serverItems.map(p => ({
             sku: p.sku || 'SKU-' + p.id,
@@ -730,67 +453,16 @@ function initAppStore() {
             category: p.category || 'Raw Ingredients'
         }));
     } else {
-        const storedProducts = localStorage.getItem('rms_inventory_products');
-        if (storedProducts) {
-            try {
-                const parsed = JSON.parse(storedProducts);
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                    window.AppStore.itemMaster = parsed.map(p => ({
-                        sku: p.sku || 'SKU-' + p.id,
-                        name: p.product || p.name || 'Unnamed Product',
-                        specs: p.description || p.specs || '',
-                        unit: p.uom || 'Unit',
-                        defaultCost: parseFloat(p.cost_price || p.cost || 0),
-                        category: p.category || 'Raw Ingredients'
-                    }));
-                } else {
-                    window.AppStore.itemMaster = ITEM_MASTER_DICTIONARY;
-                }
-            } catch (e) {
-                window.AppStore.itemMaster = ITEM_MASTER_DICTIONARY;
-            }
-        } else {
-            window.AppStore.itemMaster = ITEM_MASTER_DICTIONARY;
-        }
+        window.AppStore.itemMaster = [];
     }
 
-    // 3. RFQ Directory Tracker
+    // 3. RFQ Directory Tracker (server-authoritative)
     if (Array.isArray(serverRfqs) && serverRfqs.length > 0) {
-        const normalizedServer = serverRfqs.map(normalizeRfqItem).filter(Boolean);
-        const storedRfqs = localStorage.getItem('rms_rfq_directory');
-        let localDrafts = [];
-        if (storedRfqs) {
-            try {
-                const raw = JSON.parse(storedRfqs);
-                if (Array.isArray(raw)) {
-                    localDrafts = raw.map(normalizeRfqItem).filter(r => r && !normalizedServer.some(s => s.rfqNumber === r.rfqNumber));
-                }
-            } catch (e) {}
-        }
-        window.AppStore.rfqs = [...normalizedServer, ...localDrafts];
-        try {
-            localStorage.setItem('rms_rfq_directory', JSON.stringify(window.AppStore.rfqs));
-        } catch (storageErr) {
-            console.warn('[RFQ Workspace] LocalStorage quota exceeded or restricted; skipping cache write.', storageErr);
-        }
+        window.AppStore.rfqs = serverRfqs.map(normalizeRfqItem).filter(Boolean);
     } else {
-        const storedRfqs = localStorage.getItem('rms_rfq_directory');
-        if (storedRfqs) {
-            try {
-                const raw = JSON.parse(storedRfqs);
-                window.AppStore.rfqs = (Array.isArray(raw) && raw.length > 0) ? raw.map(normalizeRfqItem) : SEEDED_RFQS.map(normalizeRfqItem);
-            } catch (e) {
-                window.AppStore.rfqs = SEEDED_RFQS.map(normalizeRfqItem);
-            }
-        } else {
-            window.AppStore.rfqs = SEEDED_RFQS.map(normalizeRfqItem);
-            try {
-                localStorage.setItem('rms_rfq_directory', JSON.stringify(window.AppStore.rfqs));
-            } catch (storageErr) {
-                console.warn('[RFQ Workspace] LocalStorage quota exceeded or restricted; skipping cache write.', storageErr);
-            }
-        }
+        window.AppStore.rfqs = [];
     }
+    localStorage.removeItem('rms_rfq_directory');
 
     // Initialize RFQ Number
     const initialRfqNum = getNextUniqueRfqNumber();
@@ -950,10 +622,14 @@ function toggleVendorCombobox(event) {
         dropdown.classList.remove('is-active');
         trigger.classList.remove('is-active');
         if (card) card.classList.remove('has-dropdown-open');
+        if (window.RmsTopLayer) window.RmsTopLayer.detach(dropdown);
     } else {
         dropdown.classList.add('is-active');
         trigger.classList.add('is-active');
         if (card) card.classList.add('has-dropdown-open');
+        if (window.RmsTopLayer) {
+            window.RmsTopLayer.attach(dropdown, trigger, { align: 'left', minWidth: trigger.offsetWidth || 280, maxWidth: Math.max(420, trigger.offsetWidth || 420), maxHeight: 300, gap: 4 });
+        }
         const input = document.getElementById('rfqVendorSearchInput');
         if (input) {
             input.value = '';
@@ -978,7 +654,10 @@ function selectVendorFromCombo(vendorId) {
     const dropdown = document.getElementById('rfqVendorComboDropdown');
     const trigger = document.getElementById('rfqVendorComboTrigger');
     const card = document.getElementById('rfqTopBannerCard');
-    if (dropdown) dropdown.classList.remove('is-active');
+    if (dropdown) {
+        dropdown.classList.remove('is-active');
+        if (window.RmsTopLayer) window.RmsTopLayer.detach(dropdown);
+    }
     if (trigger) trigger.classList.remove('is-active');
     if (card) card.classList.remove('has-dropdown-open');
 
@@ -992,10 +671,11 @@ document.addEventListener('pointerdown', function(e) {
     const trigger = document.getElementById('rfqVendorComboTrigger');
     const card = document.getElementById('rfqTopBannerCard');
     if (combo && dropdown && trigger && dropdown.classList.contains('is-active')) {
-        if (!combo.contains(e.target)) {
+        if (!combo.contains(e.target) && !dropdown.contains(e.target)) {
             dropdown.classList.remove('is-active');
             trigger.classList.remove('is-active');
             if (card) card.classList.remove('has-dropdown-open');
+            if (window.RmsTopLayer) window.RmsTopLayer.detach(dropdown);
         }
     }
 });

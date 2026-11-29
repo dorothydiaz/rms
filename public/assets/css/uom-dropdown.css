@@ -10,7 +10,7 @@
     --uom-dd-text-muted: var(--text-muted, #64748b);
     --uom-dd-text-subtle: var(--text-placeholder, #94a3b8);
     --uom-dd-radius: 8px;
-    --uom-dd-z: 9999;
+    --uom-dd-z: 2147483000;
     --uom-dd-shadow: 0 14px 34px -6px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
 }
 
@@ -48,9 +48,11 @@ td .uom-dropdown-trigger .uom-trigger-arrow { margin-left: auto; font-size: 11px
 .uom-trigger-arrow { font-size: 13px; color: var(--uom-dd-text-muted); transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1); flex-shrink: 0; }
 .uom-dropdown-wrapper.is-open .uom-trigger-arrow { transform: rotate(180deg); color: var(--uom-dd-primary); }
 
-.uom-dropdown-menu { position: absolute; top: calc(100% + 4px); left: 0; width: 100%; min-width: 310px; max-width: 400px; background: #ffffff; border: 1px solid #d5dbe3; border-radius: 14px; box-shadow: var(--uom-dd-shadow); z-index: var(--uom-dd-z); display: none; flex-direction: column; overflow: hidden; animation: uomDropdownSlide 0.14s cubic-bezier(0, 0, 0.2, 1) forwards; }
+.uom-dropdown-menu { position: absolute; top: calc(100% + 4px); left: 0; width: 100%; min-width: 310px; max-width: 400px; background: #ffffff; border: 1px solid #d5dbe3; border-radius: 14px; box-shadow: var(--uom-dd-shadow); z-index: var(--uom-dd-z); display: none; flex-direction: column; overflow: hidden; animation: uomDropdownSlide 0.14s cubic-bezier(0, 0, 0.2, 1) forwards; font-family: inherit; }
 .uom-dropdown-wrapper.is-open .uom-dropdown-menu { display: flex; }
 .uom-dropdown-wrapper.flip-up .uom-dropdown-menu { top: auto; bottom: calc(100% + 4px); animation: uomDropdownSlideUp 0.14s cubic-bezier(0, 0, 0.2, 1) forwards; }
+.uom-dropdown-menu.is-portal-open { display: flex !important; position: fixed !important; z-index: var(--uom-dd-z, 2147483000) !important; margin: 0 !important; animation: uomDropdownSlide 0.14s cubic-bezier(0, 0, 0.2, 1) forwards; }
+.uom-dropdown-menu.is-portal-open.is-flip-up { animation: uomDropdownSlideUp 0.14s cubic-bezier(0, 0, 0.2, 1) forwards; }
 
 .uom-menu-header { padding: 12px 12px 10px 12px; background: #ffffff; border-bottom: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 10px; }
 .uom-search-bar { position: relative; display: flex; align-items: center; }

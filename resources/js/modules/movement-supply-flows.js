@@ -10,13 +10,7 @@ const MT_STORAGE_KEY = 'rms_inv_movement_types_v2';
 const WH_STORAGE_KEY = 'rms_inv_warehouses_v1';
 const AREA_STORAGE_KEY = 'rms_inv_storage_areas_v1';
 
-const DEFAULT_CATEGORIES = [
-    'Dry Goods & Grains',
-    'Chilled & Dairy',
-    'Frozen Proteins',
-    'Beverages & Syrups',
-    'Packaging & Disposables',
-];
+const DEFAULT_CATEGORIES = [];
 
 window.MsfStore = {
     warehouses: [],
@@ -172,26 +166,15 @@ function reorderArray(list, fromIdx, toIdx) {
 // 1. Initial State Hydration
 function hydrateMsfState() {
     const cfg = window.MovementFlowsConfig || {};
-    let savedWh = null, savedAreas = null, savedMt = null;
 
-    try {
-        savedWh = JSON.parse(localStorage.getItem(WH_STORAGE_KEY));
-        savedAreas = JSON.parse(localStorage.getItem(AREA_STORAGE_KEY));
-        savedMt = JSON.parse(localStorage.getItem(MT_STORAGE_KEY));
-    } catch (e) {}
-
-    window.MsfStore.warehouses = Array.isArray(savedWh) && savedWh.length > 0 ? savedWh : (cfg.initialWarehouses || []);
-    window.MsfStore.storageAreas = Array.isArray(savedAreas) && savedAreas.length > 0 ? savedAreas : (cfg.initialStorageAreas || []);
-    window.MsfStore.boundaryAreas = cfg.initialBoundaryAreas || [];
-    window.MsfStore.categories = Array.isArray(cfg.initialCategories) && cfg.initialCategories.length > 0
-        ? cfg.initialCategories
-        : DEFAULT_CATEGORIES;
+    window.MsfStore.warehouses = Array.isArray(cfg.initialWarehouses) ? cfg.initialWarehouses : [];
+    window.MsfStore.storageAreas = Array.isArray(cfg.initialStorageAreas) ? cfg.initialStorageAreas : [];
+    window.MsfStore.boundaryAreas = Array.isArray(cfg.initialBoundaryAreas) ? cfg.initialBoundaryAreas : [];
+    window.MsfStore.categories = Array.isArray(cfg.initialCategories) ? cfg.initialCategories : [];
     window.MsfStore.flowRules = Array.isArray(cfg.initialFlowRules) ? cfg.initialFlowRules : [];
 
-    const hasValidSteps = Array.isArray(savedMt) && savedMt.length > 0 && Array.isArray(savedMt[0].steps);
-    const rawTypes = hasValidSteps ? savedMt : (cfg.initialMovementTypes || []);
+    const rawTypes = Array.isArray(cfg.initialMovementTypes) ? cfg.initialMovementTypes : [];
     window.MsfStore.movementTypes = rawTypes.map(mt => enrichMovementType(mt, window.MsfStore.flowRules));
-    persistMsfState();
 
     renderWarehouseFilterPills();
     renderKpis();
@@ -199,9 +182,7 @@ function hydrateMsfState() {
 }
 
 function persistMsfState() {
-    try {
-        localStorage.setItem(MT_STORAGE_KEY, JSON.stringify(window.MsfStore.movementTypes));
-    } catch (e) {}
+    // Server-backed via Laravel Movement Route APIs; no stale localStorage mirroring needed.
 }
 
 // 2. Warehouse Filter Pills & Segmented Counts
@@ -1420,22 +1401,18 @@ window.updateLivePreview = function() {
 };
 
 // 11. Save Movement Type & Configured Route
-window.saveMovementType = function() {
+window.saveMovementType = async function() {
     const id = document.getElementById('msfFormId').value;
     const name = (document.getElementById('msfFormName').value || '').trim();
     const code = (document.getElementById('msfFormCode').value || '').trim().toUpperCase();
     const warehouseId = document.getElementById('msfFormWarehouse').value;
     const kind = document.getElementById('msfFormKind').value;
-    const triggerDoc = document.getElementById('msfFormTriggerDoc')?.value || defaultTriggerForMovement({ operation_kind: kind });
-    const handlingNote = (document.getElementById('msfFormHandlingNote')?.value || '').trim();
     const isActive = document.getElementById('msfFormIsActive')?.checked !== false;
-    const allocationStrategy = document.getElementById('msfFormAllocation')?.value || 'FEFO (Earliest Expiry First)';
-    const shortagePolicy = document.getElementById('msfFormShortagePolicy')?.value || 'Create Backorder';
     const steps = (window.MsfStore.editingModalSteps || []).map((s, idx) => ({ ...s, step_no: idx + 1 }));
     const assignedCategories = [...(window.MsfStore.editingCategories || [])];
 
-    if (!name || !code) {
-        showMsfToast('Please provide both an Operation Name and Code', 'warning');
+    if (!name || !code || !warehouseId) {
+        showMsfToast('Please provide Operation Name, Code, and Warehouse', 'warning');
         switchMsfWorkspaceTab('general');
         return;
     }
@@ -1456,52 +1433,42 @@ window.saveMovementType = function() {
     else if (steps.length === 2) routePreset = '2-Step Staged';
     else if (steps.length === 3) routePreset = '3-Step Quality Check';
 
-    if (id) {
-        const idx = window.MsfStore.movementTypes.findIndex(m => m.id === id);
-        if (idx !== -1) {
-            window.MsfStore.movementTypes[idx] = {
-                ...window.MsfStore.movementTypes[idx],
-                name,
+    const cfg = window.MovementFlowsConfig || {};
+    try {
+        const res = await fetch(cfg.routes?.saveRoute || '/inventory/api/movement-flows/save', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': cfg.csrfToken || '',
+            },
+            body: JSON.stringify({
+                id: id || null,
                 code,
+                name,
                 warehouse_id: warehouseId,
                 operation_kind: kind,
                 stock_effect: stockEffect,
                 route_preset: routePreset,
-                trigger_doc: triggerDoc,
-                handling_note: handlingNote,
-                allocation_strategy: allocationStrategy,
-                shortage_policy: shortagePolicy,
-                assigned_categories: assignedCategories,
-                is_active: isActive,
                 steps,
-            };
+                categories: assignedCategories,
+                is_active: isActive,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showMsfToast(data.message || 'Could not save movement route.', 'warning');
+            return;
         }
-        showMsfToast(`Movement Type "${code}" updated successfully`);
-    } else {
-        const newRecord = {
-            id: `MT-CUSTOM-${Date.now()}`,
-            code,
-            name,
-            warehouse_id: warehouseId,
-            operation_kind: kind,
-            stock_effect: stockEffect,
-            route_preset: routePreset,
-            trigger_doc: triggerDoc,
-            handling_note: handlingNote,
-            allocation_strategy: allocationStrategy,
-            shortage_policy: shortagePolicy,
-            assigned_categories: assignedCategories,
-            is_active: isActive,
-            steps,
-        };
-        window.MsfStore.movementTypes.unshift(newRecord);
-        showMsfToast(`Movement Type "${code}" created with ${steps.length} route step${steps.length === 1 ? '' : 's'}`);
+        window.MsfStore.movementTypes = (Array.isArray(data.movementTypes) ? data.movementTypes : [])
+            .map(mt => enrichMovementType(mt, window.MsfStore.flowRules));
+        showMsfToast(id ? `Movement Type "${code}" updated successfully` : `Movement Type "${code}" created`);
+        closeMovementTypeModal();
+        renderKpis();
+        renderMovementTypeCards();
+    } catch (err) {
+        showMsfToast('Network error while saving movement route.', 'warning');
     }
-
-    persistMsfState();
-    closeMovementTypeModal();
-    renderKpis();
-    renderMovementTypeCards();
 };
 
 // 12. Duplicate / Toggle Active / Delete
@@ -1519,7 +1486,6 @@ window.duplicateMovementType = function(id) {
     const srcIdx = window.MsfStore.movementTypes.findIndex(m => m.id === id);
     window.MsfStore.movementTypes.splice(srcIdx + 1, 0, clone);
 
-    persistMsfState();
     renderKpis();
     renderMovementTypeCards();
     showMsfToast(`Cloned "${src.code}" as "${clone.code}"`);
@@ -1532,19 +1498,10 @@ window.duplicateEditingMovementType = function() {
     duplicateMovementType(id);
 };
 
-window.deleteEditingMovementType = function() {
+window.deleteEditingMovementType = async function() {
     const id = document.getElementById('msfFormId')?.value;
     if (!id) return;
-    const item = window.MsfStore.movementTypes.find(m => m.id === id);
-    const label = item ? `${item.name} (${item.code})` : 'this movement type';
-    if (!confirm(`Are you sure you want to delete "${label}"?`)) return;
-
-    window.MsfStore.movementTypes = window.MsfStore.movementTypes.filter(m => m.id !== id);
-    persistMsfState();
-    closeMovementTypeModal();
-    renderKpis();
-    renderMovementTypeCards();
-    showMsfToast('Movement type removed', 'warning');
+    await window.deleteMovementType(id, true);
 };
 
 window.toggleMovementTypeActive = function(id) {
@@ -1552,22 +1509,37 @@ window.toggleMovementTypeActive = function(id) {
     if (!item) return;
 
     item.is_active = item.is_active === false ? true : false;
-    persistMsfState();
     renderKpis();
     renderMovementTypeCards();
     showMsfToast(`"${item.code}" set to ${item.is_active ? 'Active' : 'Inactive'}`);
 };
 
-window.deleteMovementType = function(id) {
+window.deleteMovementType = async function(id, closeDrawer = false) {
     const item = window.MsfStore.movementTypes.find(m => m.id === id);
     const label = item ? `${item.name} (${item.code})` : 'this movement type';
     if (!confirm(`Are you sure you want to delete "${label}"?`)) return;
 
-    window.MsfStore.movementTypes = window.MsfStore.movementTypes.filter(m => m.id !== id);
-    persistMsfState();
-    renderKpis();
-    renderMovementTypeCards();
-    showMsfToast('Movement type removed', 'warning');
+    const cfg = window.MovementFlowsConfig || {};
+    const url = (cfg.routes?.deleteRoute || '').replace('__ID__', encodeURIComponent(id));
+    try {
+        const res = await fetch(url, {
+            method: 'DELETE',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': cfg.csrfToken || '' },
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showMsfToast(data.message || 'Could not delete movement route.', 'warning');
+            return;
+        }
+        window.MsfStore.movementTypes = (Array.isArray(data.movementTypes) ? data.movementTypes : [])
+            .map(mt => enrichMovementType(mt, window.MsfStore.flowRules));
+        if (closeDrawer) closeMovementTypeModal();
+        renderKpis();
+        renderMovementTypeCards();
+        showMsfToast('Movement type removed', 'warning');
+    } catch (err) {
+        showMsfToast('Network error while deleting movement route.', 'warning');
+    }
 };
 
 // Bootstrap on DOMContentLoaded (or immediately if already parsed)

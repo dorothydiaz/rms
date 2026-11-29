@@ -982,12 +982,130 @@ class PurchaseController extends Controller
         });
     }
 
+    private function formatVendorPayload(ProcurementVendor $v): array
+    {
+        $meta = is_array($v->profile_meta) ? $v->profile_meta : [];
+
+        return [
+            'id' => (int) $v->id,
+            'dbId' => (int) $v->id,
+            'vendor_code' => (string) $v->vendor_code,
+            'code' => (string) $v->vendor_code,
+            'legal_name' => (string) $v->legal_name,
+            'trade_name' => (string) ($v->trade_name ?: $v->legal_name),
+            'category' => (string) ($v->category ?: 'General Supplier'),
+            'contact_person' => (string) ($v->contact_person ?? ''),
+            'email' => (string) ($v->email ?? ''),
+            'phone' => (string) ($v->phone ?? ''),
+            'address' => (string) ($v->address ?? ''),
+            'tax_id' => (string) ($v->tax_id ?? ''),
+            'payment_terms' => (string) ($v->payment_terms ?: 'Net 30 Days'),
+            'sourcing_channel' => (string) ($v->sourcing_channel ?: 'commercial'),
+            'is_active' => (bool) $v->is_active,
+            'profile_meta' => $meta,
+        ];
+    }
+
     public function vendorMasterlist(): View
     {
-        $vendors = ProcurementVendor::where('is_active', true)->orderBy('legal_name')->get();
+        $vendors = ProcurementVendor::orderBy('legal_name')
+            ->get()
+            ->map(fn(ProcurementVendor $v) => $this->formatVendorPayload($v))
+            ->values()
+            ->all();
 
         return view('purchase.vendor-masterlist', [
             'initialVendors' => $vendors,
+        ]);
+    }
+
+    public function apiGetVendors(): JsonResponse
+    {
+        $vendors = ProcurementVendor::orderBy('legal_name')
+            ->get()
+            ->map(fn(ProcurementVendor $v) => $this->formatVendorPayload($v))
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'vendors' => $vendors,
+        ]);
+    }
+
+    public function apiSaveVendor(Request $request): JsonResponse
+    {
+        $id = $request->input('id') ? (int) $request->input('id') : null;
+
+        $validated = $request->validate([
+            'id' => 'nullable|integer|exists:vendor_master,id',
+            'vendor_code' => 'required|string|max:60',
+            'legal_name' => 'required|string|max:255',
+            'trade_name' => 'nullable|string|max:255',
+            'category' => 'nullable|string|max:120',
+            'contact_person' => 'nullable|string|max:255',
+            'email' => 'nullable|string|max:255',
+            'phone' => 'nullable|string|max:100',
+            'address' => 'nullable|string|max:2000',
+            'tax_id' => 'nullable|string|max:100',
+            'payment_terms' => 'nullable|string|max:100',
+            'sourcing_channel' => 'nullable|string|max:60',
+            'is_active' => 'nullable|boolean',
+            'profile_meta' => 'nullable|array',
+        ]);
+
+        $code = trim((string) $validated['vendor_code']);
+
+        $vendor = DB::transaction(function () use ($validated, $id, $code) {
+            $existing = $id
+                ? ProcurementVendor::findOrFail($id)
+                : ProcurementVendor::where('vendor_code', $code)->first();
+
+            $meta = $validated['profile_meta'] ?? ($existing && is_array($existing->profile_meta) ? $existing->profile_meta : []);
+            $status = strtolower((string) ($meta['status'] ?? 'Active'));
+            $isActive = array_key_exists('is_active', $validated)
+                ? (bool) $validated['is_active']
+                : (!str_contains($status, 'inactive') && !str_contains($status, 'blacklist'));
+
+            $attrs = [
+                'vendor_code' => $code,
+                'legal_name' => trim((string) $validated['legal_name']),
+                'trade_name' => trim((string) ($validated['trade_name'] ?? $validated['legal_name'])),
+                'category' => trim((string) ($validated['category'] ?? 'General Supplier')) ?: 'General Supplier',
+                'contact_person' => $validated['contact_person'] ?? null,
+                'email' => $validated['email'] ?? null,
+                'phone' => $validated['phone'] ?? null,
+                'address' => $validated['address'] ?? null,
+                'tax_id' => $validated['tax_id'] ?? null,
+                'payment_terms' => $validated['payment_terms'] ?? 'Net 30 Days',
+                'sourcing_channel' => $validated['sourcing_channel'] ?? 'commercial',
+                'profile_meta' => $meta,
+                'is_active' => $isActive,
+            ];
+
+            if ($existing) {
+                $existing->update($attrs);
+                return $existing->fresh();
+            }
+
+            return ProcurementVendor::create($attrs);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Vendor saved to database.',
+            'vendor' => $this->formatVendorPayload($vendor),
+        ], $id ? 200 : 201);
+    }
+
+    public function apiDeleteVendor(int $id): JsonResponse
+    {
+        $vendor = ProcurementVendor::findOrFail($id);
+        $vendor->delete();
+
+        return response()->json([
+            'success' => true,
+            'deleted_id' => $id,
         ]);
     }
 

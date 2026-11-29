@@ -478,86 +478,12 @@ function populateOutWarehouseDropdowns() {
 
 function getOutboundMovementTypes() {
     const serverTypes = Array.isArray(window.StockOutStore.movementTypes) ? window.StockOutStore.movementTypes : [];
-    const mergedMap = new Map();
-
-    // Seed from server-provided defaults
-    serverTypes.forEach(mt => {
-        if (mt && mt.id) mergedMap.set(mt.id, mt);
-    });
-
-    // Overlay any routes configured in Movement Types & Supply Flows (MT_STORAGE_KEY)
-    try {
-        const raw = localStorage.getItem('rms_inv_movement_types_v2') || localStorage.getItem('rms_movement_supply_flows_v1');
-        if (raw) {
-            const custom = JSON.parse(raw);
-            if (Array.isArray(custom)) {
-                custom.forEach(mt => {
-                    if (mt && mt.id) mergedMap.set(mt.id, mt);
-                });
-            }
-        }
-    } catch (e) {}
-
-    const outbound = Array.from(mergedMap.values()).filter(mt =>
+    return serverTypes.filter(mt =>
+        mt &&
         mt.is_active !== false &&
         mt.operation_kind !== 'Inbound Receipt' &&
         mt.stock_effect !== 'Receipt'
     );
-    if (outbound.length > 0) return outbound;
-
-    return [
-        {
-            id: 'MT-KITCHEN-DIRECT',
-            code: 'WH-KITCHEN-OUT',
-            name: 'Direct Kitchen Line Issue (1-Step)',
-            warehouse_id: 'WH-MAIN',
-            operation_kind: 'Outbound Dispatch',
-            stock_effect: 'Dispatch',
-            route_preset: '1-Step Direct',
-            steps: [
-                { step_no: 1, name: 'Issue from Storage to Kitchen Line', from_area: 'Stock Zone A (Dry Goods)', to_area: 'Main Kitchen - Hot Line (Saute & Grill)' },
-            ],
-        },
-        {
-            id: 'MT-MAIN-DISPATCH',
-            code: 'WH-MAIN-OUT',
-            name: 'Branch Store Daily Delivery Dispatch',
-            warehouse_id: 'WH-MAIN',
-            operation_kind: 'Outbound Dispatch',
-            stock_effect: 'Dispatch',
-            route_preset: '2-Step Staged',
-            steps: [
-                { step_no: 1, name: 'Pick from Bins to Packing Table', from_area: 'Stock Zone A (Dry Goods)', to_area: 'Outbound Packing & Kitting Table' },
-                { step_no: 2, name: 'Dispatch to Branch Logistics', from_area: 'Outbound Packing & Kitting Table', to_area: 'Customer / Branch Destination (Boundary)' },
-            ],
-        },
-        {
-            id: 'MT-MAIN-PPS',
-            code: 'WH-MAIN-PPS',
-            name: 'Full Pick, Pack & Ship Fulfillment (3-Step)',
-            warehouse_id: 'WH-MAIN',
-            operation_kind: 'Outbound Dispatch',
-            stock_effect: 'Dispatch',
-            route_preset: '3-Step Pick-Pack-Ship',
-            steps: [
-                { step_no: 1, name: 'Pick from Storage Bins', from_area: 'Stock Zone A (Dry Goods)', to_area: 'Picking Staging Cage' },
-                { step_no: 2, name: 'Pack & Kitting Verification', from_area: 'Picking Staging Cage', to_area: 'Outbound Packing & Kitting Table' },
-                { step_no: 3, name: 'Ship & Dispatch at Loading Bay', from_area: 'Outbound Packing & Kitting Table', to_area: 'Customer / Branch Destination (Boundary)' },
-            ],
-        },
-        {
-            id: 'MT-MAIN-SCRAP',
-            code: 'WH-MAIN-SCRAP',
-            name: 'Waste, Spoilage & Scrap Write-Off',
-            warehouse_id: 'WH-MAIN',
-            operation_kind: 'Stock Adjustment',
-            stock_effect: 'Adjustment',
-            route_preset: '1-Step Direct',
-            steps: [
-                { step_no: 1, name: 'Dispose to Scrap Sink', from_area: 'Stock Zone A (Dry Goods)', to_area: 'Scrap / Spoilage & Write-Off (Boundary)' },
-            ],
-        },
-    ];
 }
 
 function getActiveOutMovementType() {

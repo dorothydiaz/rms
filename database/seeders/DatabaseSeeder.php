@@ -16,9 +16,7 @@ class DatabaseSeeder extends Seeder
             HrDatabaseSeeder::class,
             HolidaysAndPremiumPaySeeder::class,
             UomCatalogSeeder::class,
-            InventoryAndProcurementSeeder::class,
-            BillOfMaterialsSeeder::class,
-            WasteAndExpirySeeder::class,
+            DefaultWarehouseSeeder::class,
             SalesModuleSeeder::class,
         ]);
     }

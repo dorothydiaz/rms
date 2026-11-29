@@ -1,4 +1,92 @@
+/**
+ * Global Top-Layer Portal Utility for Dropdowns & Popovers
+ * Moves floating popovers to document.body at fixed coordinates so parent
+ * overflow:hidden or sticky stacking contexts never clip or obscure them.
+ */
+window.RmsTopLayer = (function () {
+    function computePosition(el, triggerEl, opts = {}) {
+        if (!el || !triggerEl) return;
+        const rect = triggerEl.getBoundingClientRect();
+        if (!triggerEl.isConnected || (rect.width === 0 && rect.height === 0)) return;
+        const align = opts.align || 'left';
+        const gap = Number.isFinite(opts.gap) ? opts.gap : 6;
+        const minW = Number(opts.minWidth || 260);
+        const maxW = Number(opts.maxWidth || 460);
+        const width = Math.min(Math.max(minW, rect.width), maxW, Math.max(220, window.innerWidth - 16));
+        const maxH = Number(opts.maxHeight || 340);
+        const measuredH = Math.min(maxH, Math.max(180, el.offsetHeight || maxH));
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const top = (spaceBelow < measuredH && rect.top > spaceBelow)
+            ? Math.max(8, rect.top - measuredH - gap)
+            : Math.max(8, Math.min(window.innerHeight - measuredH - 8, rect.bottom + gap));
+        let left = align === 'right' ? (rect.right - width) : rect.left;
+        left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+
+        el.style.position = 'fixed';
+        el.style.top = `${top}px`;
+        el.style.left = `${left}px`;
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+        el.style.width = `${width}px`;
+        el.style.zIndex = '2147483000';
+    }
+
+    return {
+        attach(el, triggerEl, opts = {}) {
+            if (!el || !triggerEl) return;
+            if (!el._rmsOrigParent && el.parentElement && el.parentElement !== document.body) {
+                el._rmsOrigParent = el.parentElement;
+                el._rmsOrigNextSibling = el.nextSibling;
+            }
+            if (el.parentElement !== document.body) {
+                document.body.appendChild(el);
+            }
+            computePosition(el, triggerEl, opts);
+            if (typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(() => computePosition(el, triggerEl, opts));
+            }
+        },
+        reposition(el, triggerEl, opts = {}) {
+            computePosition(el, triggerEl, opts);
+        },
+        detach(el) {
+            if (!el) return;
+            el.style.position = '';
+            el.style.top = '';
+            el.style.left = '';
+            el.style.right = '';
+            el.style.bottom = '';
+            el.style.width = '';
+            el.style.zIndex = '';
+            if (el._rmsOrigParent && el._rmsOrigParent.isConnected) {
+                if (el._rmsOrigNextSibling && el._rmsOrigNextSibling.parentElement === el._rmsOrigParent) {
+                    el._rmsOrigParent.insertBefore(el, el._rmsOrigNextSibling);
+                } else {
+                    el._rmsOrigParent.appendChild(el);
+                }
+            }
+        }
+    };
+})();
+
 document.addEventListener('DOMContentLoaded', () => {
+    // One-time browser localStorage cleanup for legacy Inventory & Purchase mockup data
+    try {
+        if (!localStorage.getItem('rms_inv_purch_clean_slate_v1')) {
+            [
+                'rms_inventory_products', 'rms_product_categories', 'rms_category_info',
+                'rms_category_nodes', 'rms_boms', 'rms_vendor_database_v6',
+                'rms_vendor_database_v5', 'rms_vendor_database_v4', 'rms_vendor_database_v3',
+                'rms_purchase_orders', 'rms_rfq_directory', 'rms_deleted_po_numbers',
+                'rms_po_payments', 'rms_procurement_audit_trail', 'rms_inv_warehouses_v1',
+                'rms_inv_storage_areas_v1', 'rms_inv_movement_types_v2', 'rms_warehouses_v1',
+                'rms_storage_areas_v1', 'rms_movement_supply_flows_v1',
+                'rms_grn_draft_v1', 'rms_stock_out_draft_v1'
+            ].forEach(k => localStorage.removeItem(k));
+            localStorage.setItem('rms_inv_purch_clean_slate_v1', '1');
+        }
+    } catch (e) {}
+
     // Mobile sidebar toggle
     const mobileMenuBtn = document.querySelector('.mobile-menu-btn');
     const sidebar = document.querySelector('.sidebar');

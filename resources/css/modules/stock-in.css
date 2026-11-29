@@ -1256,40 +1256,40 @@
     display: none !important;
 }
 
-#grnAppRoot .grn-unplanned-opt.is-selected {
+.grn-unplanned-opt.is-selected {
     background: #f5f3ff;
     box-shadow: inset 0 0 0 1px rgba(147, 51, 234, 0.25);
 }
 
-#grnAppRoot .grn-unplanned-opt.is-selected .grn-unplanned-opt-name {
+.grn-unplanned-opt.is-selected .grn-unplanned-opt-name {
     color: var(--brand-primary, #9333ea);
 }
 
-#grnAppRoot .grn-unplanned-opt.is-disabled {
+.grn-unplanned-opt.is-disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
 
-#grnAppRoot .grn-unplanned-opt.is-disabled:hover {
+.grn-unplanned-opt.is-disabled:hover {
     background: transparent;
 }
 
-#grnAppRoot .grn-unplanned-opt-uom.is-status-ready {
+.grn-unplanned-opt-uom.is-status-ready {
     background: #f3e8ff;
     color: #7e22ce;
 }
 
-#grnAppRoot .grn-unplanned-opt-uom.is-status-partial {
+.grn-unplanned-opt-uom.is-status-partial {
     background: #fef3c7;
     color: #b45309;
 }
 
-#grnAppRoot .grn-unplanned-opt-uom.is-status-done {
+.grn-unplanned-opt-uom.is-status-done {
     background: #dcfce7;
     color: #15803d;
 }
 
-#grnAppRoot .grn-unplanned-opt-uom.is-status-locked {
+.grn-unplanned-opt-uom.is-status-locked {
     background: #f1f5f9;
     color: #94a3b8;
 }
@@ -1324,42 +1324,42 @@
     display: inline-flex;
 }
 
-#grnAppRoot .grn-unplanned-popover {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
+.grn-unplanned-popover {
+    position: fixed;
+    top: 0;
+    left: 0;
     width: 340px;
     max-width: 90vw;
     background: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
     box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16), 0 4px 10px rgba(15, 23, 42, 0.06);
-    z-index: 10040;
+    z-index: var(--z-top-layer-popover, 2147483000);
     overflow: hidden;
     display: flex;
     flex-direction: column;
 }
 
-#grnAppRoot .grn-unplanned-popover[hidden] {
+.grn-unplanned-popover[hidden] {
     display: none !important;
 }
 
 /* Fixed viewport-clamped override placed AFTER .grn-unplanned-popover so it never collides with position:absolute/right:0 */
-#grnAppRoot .grn-unplanned-popover.grn-floating-picker {
+.grn-unplanned-popover.grn-floating-picker {
     position: fixed !important;
     top: 0;
     left: 0;
     right: auto !important;
     width: 360px;
     max-width: min(420px, calc(100vw - 16px));
-    z-index: 10070 !important;
+    z-index: var(--z-top-layer-popover, 2147483000) !important;
 }
 
-#grnAppRoot .grn-unplanned-popover.grn-po-popover {
+.grn-unplanned-popover.grn-po-popover {
     width: 380px;
 }
 
-#grnAppRoot .grn-unplanned-popover.grn-header-popover {
+.grn-unplanned-popover.grn-header-popover {
     width: 340px;
 }
 
@@ -1373,7 +1373,7 @@
     overflow-y: auto;
     right: auto !important;
     box-sizing: border-box;
-    z-index: 10075 !important;
+    z-index: var(--z-top-layer-popover, 2147483000) !important;
 }
 
 /* Queue Table ETA Countdown & Arrival Date Cells (UX-Skill Industrial ERP Scannability) */
@@ -1460,7 +1460,7 @@
     font-weight: 500;
 }
 
-#grnAppRoot .grn-unplanned-search-wrap {
+.grn-unplanned-search-wrap {
     position: relative;
     display: flex;
     align-items: center;
@@ -1469,7 +1469,7 @@
     background: #f8fafc;
 }
 
-#grnAppRoot .grn-unplanned-search-wrap > i {
+.grn-unplanned-search-wrap > i {
     position: absolute;
     left: 18px;
     font-size: 14px;
@@ -1477,7 +1477,7 @@
     pointer-events: none;
 }
 
-#grnAppRoot .grn-unplanned-search {
+.grn-unplanned-search {
     width: 100%;
     height: 32px;
     padding: 0 10px 0 30px;
@@ -1486,15 +1486,15 @@
     background: #ffffff;
     font-size: 12px;
     color: #0f172a;
-    outline: none;
+    outline: 2px solid transparent;
 }
 
-#grnAppRoot .grn-unplanned-search:focus {
+.grn-unplanned-search:focus {
     border-color: var(--brand-primary, #9333ea);
-    box-shadow: var(--grn-focus-ring);
+    box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.16);
 }
 
-#grnAppRoot .grn-unplanned-list {
+.grn-unplanned-list {
     max-height: 250px;
     overflow-y: auto;
     padding: 4px;
@@ -1503,7 +1503,7 @@
     gap: 2px;
 }
 
-#grnAppRoot .grn-unplanned-opt {
+.grn-unplanned-opt {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1518,18 +1518,18 @@
     transition: background-color 0.12s ease;
 }
 
-#grnAppRoot .grn-unplanned-opt:hover {
+.grn-unplanned-opt:hover {
     background: #f5f3ff;
 }
 
-#grnAppRoot .grn-unplanned-opt-main {
+.grn-unplanned-opt-main {
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 1px;
 }
 
-#grnAppRoot .grn-unplanned-opt-name {
+.grn-unplanned-opt-name {
     font-size: 12px;
     font-weight: 700;
     color: #0f172a;
@@ -1538,13 +1538,13 @@
     white-space: nowrap;
 }
 
-#grnAppRoot .grn-unplanned-opt-meta {
+.grn-unplanned-opt-meta {
     font-size: 10.5px;
     color: #64748b;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-#grnAppRoot .grn-unplanned-opt-uom {
+.grn-unplanned-opt-uom {
     flex-shrink: 0;
     padding: 2px 6px;
     border-radius: 5px;
@@ -1554,13 +1554,13 @@
     font-weight: 700;
 }
 
-#grnAppRoot .grn-unplanned-foot {
+.grn-unplanned-foot {
     padding: 6px 8px;
     border-top: 1px solid #f1f5f9;
     background: #f8fafc;
 }
 
-#grnAppRoot .grn-unplanned-blank-btn {
+.grn-unplanned-blank-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1576,7 +1576,7 @@
     cursor: pointer;
 }
 
-#grnAppRoot .grn-unplanned-blank-btn:hover {
+.grn-unplanned-blank-btn:hover {
     background: #faf5ff;
     border-color: var(--brand-primary, #9333ea);
 }

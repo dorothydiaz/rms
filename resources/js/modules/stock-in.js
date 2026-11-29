@@ -301,39 +301,8 @@ window.initGrnQueueColResize = createGrnTableColResizer('queueColgroup', 'rms_gr
 
 // Helper: Sync Item Master products (including trackingBy: 'lots' | 'quantity' | 'serial' & variants) from localStorage
 function getSyncedItemMasterCatalog() {
-    let localProds = [];
-    try {
-        localProds = JSON.parse(localStorage.getItem('rms_inventory_products') || '[]') || [];
-    } catch (e) {
-        localProds = [];
-    }
     const baseProds = (window.StockInStore && Array.isArray(window.StockInStore.products)) ? window.StockInStore.products : [];
-    const mergedMap = new Map();
-
-    baseProds.forEach(p => {
-        const key = String(p.sku || p.item_code || p.id || '').toUpperCase();
-        if (key) mergedMap.set(key, Object.assign({}, p));
-    });
-
-    localProds.forEach(lp => {
-        const key = String(lp.sku || lp.id || '').toUpperCase();
-        const existing = key ? mergedMap.get(key) : null;
-        mergedMap.set(key || `LOCAL-${lp.id}`, Object.assign({}, existing || {}, {
-            id: lp.id,
-            sku: lp.sku,
-            item_code: lp.sku,
-            barcode: lp.barcode || (existing && existing.barcode) || '',
-            name: lp.name,
-            description: lp.description || '',
-            uom: lp.unit || (existing && existing.uom) || 'PCS',
-            cost_price: Number(lp.costPrice ?? (existing && existing.cost_price) ?? 0),
-            trackingBy: lp.trackingBy || 'lots',
-            trackPhysicalStock: lp.trackPhysicalStock !== undefined ? lp.trackPhysicalStock : (lp.trackStock !== false),
-            variants: Array.isArray(lp.variants) ? lp.variants : []
-        }));
-    });
-
-    return Array.from(mergedMap.values());
+    return baseProds.map(p => Object.assign({}, p));
 }
 
 window.getItemMasterTrackingMode = function(itemOrProd) {
@@ -384,20 +353,17 @@ function mergeSyncedEntitiesById(baseList, storageKeys) {
 }
 
 function getSyncedWarehouses() {
-    const base = window.StockInConfig?.data?.initialWarehouses || [];
-    return mergeSyncedEntitiesById(base, ['rms_inv_warehouses_v1']);
+    return Array.isArray(window.StockInConfig?.data?.initialWarehouses) ? window.StockInConfig.data.initialWarehouses : [];
 }
 
 function getSyncedStorageAreas() {
-    const base = window.StockInConfig?.data?.initialStorageAreas || [];
-    return mergeSyncedEntitiesById(base, ['rms_inv_storage_areas_v1']);
+    return Array.isArray(window.StockInConfig?.data?.initialStorageAreas) ? window.StockInConfig.data.initialStorageAreas : [];
 }
 
 function getSyncedInboundMovementTypes() {
-    const base = window.StockInConfig?.data?.initialMovementTypes || [];
-    const merged = mergeSyncedEntitiesById(base, ['rms_movement_supply_flows_v1', 'rms_inv_movement_types_v2']);
-    return merged.filter(mt =>
-        mt && (mt.operation_kind === 'Inbound Receipt' || mt.stock_effect === 'Receipt')
+    const base = Array.isArray(window.StockInConfig?.data?.initialMovementTypes) ? window.StockInConfig.data.initialMovementTypes : [];
+    return base.filter(mt =>
+        mt && mt.is_active !== false && (mt.operation_kind === 'Inbound Receipt' || mt.stock_effect === 'Receipt')
     );
 }
 
@@ -405,14 +371,14 @@ function getActiveInboundMovementType() {
     const list = getSyncedInboundMovementTypes();
     window.StockInStore.movementTypes = list;
     const selVal = document.getElementById('intakeMovementTypeSelect')?.value;
-    return list.find(m => m.id === selVal) || list[0] || { id: 'MT-MAIN-RCV', route_preset: '2-Step Staged', steps: [] };
+    return list.find(m => m.id === selVal) || list[0] || { id: '', route_preset: '1-Step Direct', steps: [] };
 }
 
 function refreshSyncedRouteCatalog() {
     window.StockInStore.warehouses = getSyncedWarehouses();
     window.StockInStore.storageAreas = getSyncedStorageAreas();
     window.StockInStore.movementTypes = getSyncedInboundMovementTypes();
-    const whId = document.getElementById('intakeWarehouseSelect')?.value || window.StockInStore.warehouses[0]?.id || 'WH-MAIN';
+    const whId = document.getElementById('intakeWarehouseSelect')?.value || window.StockInStore.warehouses[0]?.id || '';
     syncMovementTypesForWarehouse(whId, true);
 }
 
@@ -2384,7 +2350,7 @@ window.resetIntakeSheet = function(addBlankRow = true) {
     if (typeof window.syncGrnHeaderPickerLabels === 'function') window.syncGrnHeaderPickerLabels();
 
     const whSelect = document.getElementById('intakeWarehouseSelect');
-    const defaultWh = window.StockInStore.warehouses[0]?.id || 'WH-MAIN';
+    const defaultWh = window.StockInStore.warehouses[0]?.id || '';
     if (whSelect) whSelect.value = defaultWh;
 
     syncMovementTypesForWarehouse(defaultWh);
@@ -2705,7 +2671,7 @@ window.populateRouteLocationDropdowns = function(movementType, preserveLocations
     const activeStep = steps[activeStepIdx] || {};
 
     const defaultSrc = activeStep.from_area || sourceOrigins[0];
-    const defaultDest = activeStep.to_area || destTargets[0] || 'Stock Zone A (Dry Goods)';
+    const defaultDest = activeStep.to_area || destTargets[0] || 'Stock';
     if (defaultSrc && !sourceOrigins.includes(defaultSrc)) sourceOrigins.push(defaultSrc);
     if (defaultDest && !destTargets.includes(defaultDest)) destTargets.unshift(defaultDest);
 
@@ -2741,7 +2707,7 @@ window.syncCombinedRouteDropdown = function() {
     const destVal = (document.getElementById('intakeDestinationLocationSelect')?.value || '').trim();
     const activeStep = steps[activeIdx] || {};
     const defaultSrc = (activeStep.from_area || 'Supplier / Vendor Origin (Boundary)').trim();
-    const defaultDest = (activeStep.to_area || 'Stock Zone A (Dry Goods)').trim();
+    const defaultDest = (activeStep.to_area || 'Stock').trim();
     const hasCustomOverride = (srcVal && srcVal !== defaultSrc) || (destVal && destVal !== defaultDest);
 
     let optsHtml = steps.map((s, idx) => {
@@ -3389,6 +3355,9 @@ let activeHeaderPickerTrigger = null;
 
 function positionFloatingGrnPopover(triggerEl, popoverEl, preferredWidth = 360) {
     if (!triggerEl || !popoverEl || typeof triggerEl.getBoundingClientRect !== 'function') return;
+    if (popoverEl.parentElement !== document.body) {
+        document.body.appendChild(popoverEl);
+    }
     const rect = triggerEl.getBoundingClientRect();
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
@@ -3401,8 +3370,10 @@ function positionFloatingGrnPopover(triggerEl, popoverEl, preferredWidth = 360) 
         ? Math.max(8, rect.top - estHeight - 6)
         : Math.max(8, Math.min(vh - estHeight - 8, rect.bottom + 6));
     const left = Math.max(8, Math.min(rect.left, vw - width - 8));
+    popoverEl.style.position = 'fixed';
     popoverEl.style.top = `${top}px`;
     popoverEl.style.left = `${left}px`;
+    popoverEl.style.zIndex = '2147483000';
 }
 
 window.syncGrnHeaderPickerLabels = function() {
@@ -4464,28 +4435,6 @@ document.addEventListener('click', (e) => {
     const rowDd = document.getElementById('grnRowItemPickerDropdown');
     if (rowDd && !rowDd.hidden && !rowDd.contains(e.target) && !e.target?.closest?.('.grn-item-picker-trigger')) {
         closeRowItemPicker();
-    }
-
-    const uomTrigger = e.target?.closest?.('#intakeTableBody .uom-dropdown-trigger');
-    if (uomTrigger && typeof window.requestAnimationFrame === 'function') {
-        window.requestAnimationFrame(() => {
-            const wrapper = uomTrigger.closest('.uom-dropdown-wrapper');
-            const menu = wrapper?.querySelector('.uom-dropdown-menu');
-            if (!wrapper || !menu || !wrapper.classList.contains('is-open')) return;
-            const rect = uomTrigger.getBoundingClientRect();
-            const menuW = Math.max(220, rect.width);
-            const menuH = 290;
-            const spaceBelow = window.innerHeight - rect.bottom;
-            const top = (spaceBelow < menuH && rect.top > menuH)
-                ? Math.max(8, rect.top - menuH - 4)
-                : Math.min(window.innerHeight - 60, rect.bottom + 4);
-            const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
-            menu.style.position = 'fixed';
-            menu.style.top = `${top}px`;
-            menu.style.left = `${left}px`;
-            menu.style.width = `${menuW}px`;
-            menu.style.zIndex = '10060';
-        });
     }
 });
 

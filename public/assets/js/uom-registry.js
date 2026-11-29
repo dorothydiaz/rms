@@ -21,6 +21,37 @@
 
     const CACHE_KEY = 'rms_uom_registry_cache_v3';
     const CACHE_TTL_MS = 10 * 1000; // 10 seconds (short-lived to ensure immediate visibility of active/inactive toggles)
+    let activePortalState = null;
+
+    function positionUomPortalMenu(trigger, menu) {
+        if (!trigger || !menu) return;
+        const rect = trigger.getBoundingClientRect();
+        if (!trigger.isConnected || (rect.width === 0 && rect.height === 0)) {
+            if (activePortalState && activePortalState.menu === menu) {
+                activePortalState.close();
+            }
+            return;
+        }
+        const width = Math.min(Math.max(310, rect.width), 400, Math.max(240, window.innerWidth - 16));
+        const menuH = Math.min(430, Math.max(260, menu.offsetHeight || 360));
+        const spaceBelow = window.innerHeight - rect.bottom;
+        let top;
+        if (spaceBelow < menuH && rect.top > spaceBelow) {
+            top = Math.max(8, rect.top - menuH - 4);
+            menu.classList.add('is-flip-up');
+        } else {
+            top = Math.max(8, Math.min(window.innerHeight - menuH - 8, rect.bottom + 4));
+            menu.classList.remove('is-flip-up');
+        }
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+        menu.style.position = 'fixed';
+        menu.style.top = `${top}px`;
+        menu.style.left = `${left}px`;
+        menu.style.width = `${width}px`;
+        menu.style.right = 'auto';
+        menu.style.bottom = 'auto';
+        menu.style.zIndex = '2147483000';
+    }
 
     // Category Metadata: Icons, Labels, Accent Colors
     const CATEGORY_META = {
@@ -226,12 +257,23 @@
         },
 
         /**
-         * Get a single Unit by its code
+         * Get a single Unit by its code (with common unit alias normalization)
          */
         get(uomCode) {
             if (!uomCode) return null;
-            const code = String(uomCode).toUpperCase().trim();
-            return this.data.units.find(u => u.uom_code.toUpperCase() === code) || null;
+            const ALIASES = {
+                KGS: 'KG', KILOGRAM: 'KG', KILOGRAMS: 'KG',
+                GRAM: 'G', GRAMS: 'G', GM: 'G', GMS: 'G',
+                LITER: 'L', LITERS: 'L', LTR: 'L',
+                MILLILITER: 'ML', MILLILITERS: 'ML',
+                PC: 'PCS', PIECE: 'PCS', PIECES: 'PCS'
+            };
+            const raw = String(uomCode).toUpperCase().trim();
+            const exact = this.data.units.find(u => u.uom_code.toUpperCase() === raw);
+            if (exact) return exact;
+            const canonical = ALIASES[raw];
+            if (!canonical) return null;
+            return this.data.units.find(u => u.uom_code.toUpperCase() === canonical) || null;
         },
 
         /**
@@ -794,44 +836,66 @@
             }
 
             /**
-             * Open floating dropdown menu
+             * Open floating dropdown menu (Top-Layer Portal on document.body)
              */
             function openMenu() {
                 if (isDisabled) return;
+                if (activePortalState && activePortalState.container !== container) {
+                    activePortalState.close();
+                }
                 ensureMenuBuilt();
 
-                // Close any other open dropdowns
-                document.querySelectorAll('.uom-dropdown-wrapper.is-open').forEach(w => {
-                    if (w !== container) w.classList.remove('is-open');
-                });
-
-                // Smart positioning: flip upward if near window bottom
-                const rect = trigger.getBoundingClientRect();
-                const spaceBelow = window.innerHeight - rect.bottom;
-                if (spaceBelow < 340 && rect.top > 340) {
-                    container.classList.add('flip-up');
-                } else {
-                    container.classList.remove('flip-up');
+                if (menu.parentElement !== document.body) {
+                    document.body.appendChild(menu);
                 }
 
                 container.classList.add('is-open');
+                menu.classList.add('is-portal-open');
                 trigger.setAttribute('aria-expanded', 'true');
 
-                // Render options and autofocus search input
                 renderOptions();
+                positionUomPortalMenu(trigger, menu);
+                activePortalState = { container, trigger, menu, close: closeMenu };
+
+                if (typeof window.requestAnimationFrame === 'function') {
+                    window.requestAnimationFrame(() => positionUomPortalMenu(trigger, menu));
+                }
+
                 const searchInput = header.querySelector('.uom-search-input');
                 if (searchInput) {
-                    setTimeout(() => searchInput.focus(), 30);
+                    setTimeout(() => searchInput.focus({ preventScroll: true }), 20);
                 }
             }
 
             /**
-             * Close dropdown menu
+             * Close dropdown menu and restore back to its wrapper
              */
             function closeMenu() {
                 container.classList.remove('is-open');
+                container.classList.remove('flip-up');
+                menu.classList.remove('is-portal-open');
+                menu.classList.remove('is-flip-up');
+                menu.style.position = '';
+                menu.style.top = '';
+                menu.style.left = '';
+                menu.style.width = '';
+                menu.style.right = '';
+                menu.style.bottom = '';
+                menu.style.zIndex = '';
                 trigger.setAttribute('aria-expanded', 'false');
                 focusedOptionIndex = -1;
+
+                if (container.isConnected) {
+                    if (menu.parentElement !== container) {
+                        container.appendChild(menu);
+                    }
+                } else if (menu.parentElement === document.body) {
+                    menu.remove();
+                }
+
+                if (activePortalState && activePortalState.container === container) {
+                    activePortalState = null;
+                }
             }
 
             // Toggle menu on trigger click
@@ -903,14 +967,37 @@
         }
     };
 
-    // Close any open dropdowns when clicking outside
+    // Close any open dropdowns when clicking outside wrapper or portaled menu
     document.addEventListener('click', (e) => {
-        if (!e.target.closest('.uom-dropdown-wrapper')) {
+        if (!e.target.closest('.uom-dropdown-wrapper') && !e.target.closest('.uom-dropdown-menu')) {
+            if (activePortalState) {
+                activePortalState.close();
+            }
             document.querySelectorAll('.uom-dropdown-wrapper.is-open').forEach(w => {
                 w.classList.remove('is-open');
                 const trigger = w.querySelector('.uom-dropdown-trigger');
                 if (trigger) trigger.setAttribute('aria-expanded', 'false');
             });
+        }
+    });
+
+    // Reposition portaled menu on container/window scroll or resize (ignore scrolling inside the menu itself)
+    window.addEventListener('scroll', (ev) => {
+        if (!activePortalState) return;
+        if (activePortalState.menu && activePortalState.menu.contains(ev.target)) return;
+        positionUomPortalMenu(activePortalState.trigger, activePortalState.menu);
+    }, true);
+
+    window.addEventListener('resize', () => {
+        if (!activePortalState) return;
+        positionUomPortalMenu(activePortalState.trigger, activePortalState.menu);
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && activePortalState) {
+            const trig = activePortalState.trigger;
+            activePortalState.close();
+            trig?.focus();
         }
     });
 

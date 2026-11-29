@@ -9,10 +9,21 @@
 @push('blade-data')
 <script>
     window.ProductCategoriesConfig = Object.freeze({
+        csrfToken: @json(csrf_token()),
         routes: {
             stocksOverview: @json(route('inventory.stocks-overview')),
             recipeManagement: @json(route('inventory.recipe-management')),
             stockIn: @json(route('inventory.stock-in')),
+            listItems: @json(route('inventory.api.items.index')),
+            saveItem: @json(route('inventory.api.items.save')),
+            importItems: @json(route('inventory.api.items.import')),
+            deleteItemBase: @json(url('/inventory/api/items')),
+            saveCategory: @json(route('inventory.api.categories.save')),
+            deleteCategory: @json(route('inventory.api.categories.delete')),
+        },
+        data: {
+            initialProducts: @json($initialProducts ?? []),
+            initialCategories: @json($initialCategories ?? []),
         }
     });
 </script>

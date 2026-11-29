@@ -206,335 +206,7 @@
     }
 
     // Initial Mock Catalog Data - Includes multiple categories to showcase horizontal scrolling
-    const INITIAL_CATEGORIES = [
-        'Beverages', 
-        'Main Course', 
-        'Pastries & Desserts', 
-        'Raw Ingredients', 
-        'Appetizers & Starters', 
-        'Side Dishes', 
-        'Packaging & Disposables', 
-        'Syrups & Flavors'
-    ];
-
-    const INITIAL_PRODUCTS = [
-        {
-            id: 1,
-            sku: 'BEV-001',
-            name: 'Signature Spanish Latte',
-            barcode: '4800019283711',
-            description: 'Espresso with sweetened condensed milk and silky textured steamed milk.',
-            category: 'Beverages',
-            subcategory: 'Espresso Based',
-            unit: 'Cup',
-            packSize: '16 oz Regular',
-            costPrice: 45.00,
-            sellingPrice: 150.00,
-            taxRate: '12% VAT',
-            supplier: 'Power Mac Roasters',
-            allergens: ['Dairy'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 20,
-            targetStock: 80,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 42, reserved: 2, reorder: 20 },
-                { name: 'Makati Greenbelt Kiosk', onHand: 18, reserved: 0, reorder: 15 },
-                { name: 'BGC High Street Branch', onHand: 35, reserved: 4, reorder: 20 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0041', type: 'Stock In', qty: '+50', balance: 95 },
-                { ref: 'POS-TX-9902', type: 'Sale', qty: '-2', balance: 93 }
-            ]
-        },
-        {
-            id: 2,
-            sku: 'BEV-002',
-            name: 'Iced Americano Grande',
-            barcode: '4800019283728',
-            description: 'Rich double espresso shot over cold filtered water and ice cubes.',
-            category: 'Beverages',
-            subcategory: 'Iced Coffee',
-            unit: 'Cup',
-            packSize: '20 oz Grande',
-            costPrice: 28.00,
-            sellingPrice: 120.00,
-            taxRate: '12% VAT',
-            supplier: 'Power Mac Roasters',
-            allergens: [],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 15,
-            targetStock: 60,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 55, reserved: 0, reorder: 15 },
-                { name: 'Makati Greenbelt Kiosk', onHand: 24, reserved: 1, reorder: 10 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0038', type: 'Stock In', qty: '+40', balance: 119 }
-            ]
-        },
-        {
-            id: 3,
-            sku: 'BEV-003',
-            name: 'Matcha Green Tea Fusion',
-            barcode: '4800019283735',
-            description: 'Ceremonial grade Uji matcha whisked with fresh oat milk.',
-            category: 'Beverages',
-            subcategory: 'Tea & Non-Coffee',
-            unit: 'Cup',
-            packSize: '16 oz',
-            costPrice: 52.00,
-            sellingPrice: 175.00,
-            taxRate: '12% VAT',
-            supplier: 'Kyoto Tea Imports',
-            allergens: ['Oat'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 12,
-            targetStock: 45,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 11, reserved: 0, reorder: 12 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0030', type: 'Stock In', qty: '+25', balance: 34 }
-            ]
-        },
-        {
-            id: 4,
-            sku: 'MNC-101',
-            name: 'Truffle Mushroom Pasta',
-            barcode: '4800028471920',
-            description: 'Fettuccine in white truffle cream, shiitake and cremini mushrooms, Parmigiano Reggiano.',
-            category: 'Main Course',
-            subcategory: 'Pasta & Noodles',
-            unit: 'Plate',
-            packSize: '320g Serving',
-            costPrice: 115.00,
-            sellingPrice: 380.00,
-            taxRate: '12% VAT',
-            supplier: 'Gourmet Italia Supply',
-            allergens: ['Dairy', 'Gluten'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 10,
-            targetStock: 40,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 28, reserved: 3, reorder: 10 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0028', type: 'Stock In', qty: '+30', balance: 50 }
-            ]
-        },
-        {
-            id: 5,
-            sku: 'MNC-102',
-            name: 'Crispy Pork Belly Bowl',
-            barcode: '4800028471937',
-            description: 'Slow-roasted crispy pork belly with garlic scallion rice and spiced vinegar glaze.',
-            category: 'Main Course',
-            subcategory: 'Rice Bowls',
-            unit: 'Plate',
-            packSize: '400g Bowl',
-            costPrice: 95.00,
-            sellingPrice: 295.00,
-            taxRate: '12% VAT',
-            supplier: 'Prime Meat Traders',
-            allergens: ['Gluten'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 15,
-            targetStock: 50,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 34, reserved: 0, reorder: 15 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0021', type: 'Stock In', qty: '+40', balance: 53 }
-            ]
-        },
-        {
-            id: 6,
-            sku: 'PST-201',
-            name: 'Burnt Basque Cheesecake',
-            barcode: '4800037190012',
-            description: 'Creamy caramelized custard interior with deeply browned exterior crust.',
-            category: 'Pastries & Desserts',
-            subcategory: 'Cakes & Slices',
-            unit: 'Slice',
-            packSize: '150g Slice',
-            costPrice: 55.00,
-            sellingPrice: 195.00,
-            taxRate: '12% VAT',
-            supplier: 'Artisan Bakehouse Co.',
-            allergens: ['Dairy', 'Eggs'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 10,
-            targetStock: 35,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 14, reserved: 1, reorder: 10 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0035', type: 'Stock In', qty: '+15', balance: 33 }
-            ]
-        },
-        {
-            id: 7,
-            sku: 'PST-202',
-            name: 'French Butter Croissant',
-            barcode: '4800037190029',
-            description: 'Traditional laminated dough baked fresh daily with Lescure French butter.',
-            category: 'Pastries & Desserts',
-            subcategory: 'Viennoiserie',
-            unit: 'Piece',
-            packSize: '85g Piece',
-            costPrice: 32.00,
-            sellingPrice: 110.00,
-            taxRate: '12% VAT',
-            supplier: 'Artisan Bakehouse Co.',
-            allergens: ['Dairy', 'Gluten'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 20,
-            targetStock: 60,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 38, reserved: 0, reorder: 20 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0040', type: 'Stock In', qty: '+50', balance: 85 }
-            ]
-        },
-        {
-            id: 8,
-            sku: 'RAW-301',
-            name: 'Barista Whole Fresh Milk',
-            barcode: '4800049102911',
-            description: 'High-protein fresh cow milk formulated for microfoam and latte art.',
-            category: 'Raw Ingredients',
-            subcategory: 'Dairy & Liquids',
-            unit: 'Liter',
-            packSize: '1 Liter Tetra',
-            costPrice: 85.00,
-            sellingPrice: 120.00,
-            taxRate: '0% Exempt',
-            supplier: 'Fresh Dairy Corp',
-            allergens: ['Dairy'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 40,
-            targetStock: 150,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 88, reserved: 0, reorder: 40 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0043', type: 'Stock In', qty: '+100', balance: 185 }
-            ]
-        },
-        {
-            id: 9,
-            sku: 'RAW-302',
-            name: 'Arabica Espresso Beans (Single Origin)',
-            barcode: '4800049102928',
-            description: 'Benguet & Mt. Apo arabica blend, tasting notes of dark cocoa and molasses.',
-            category: 'Raw Ingredients',
-            subcategory: 'Coffee Beans',
-            unit: 'Kg',
-            packSize: '1 Kg Bag',
-            costPrice: 550.00,
-            sellingPrice: 750.00,
-            taxRate: '0% Exempt',
-            supplier: 'Highland Growers Collective',
-            allergens: [],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 15,
-            targetStock: 50,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 24, reserved: 0, reorder: 15 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0039', type: 'Stock In', qty: '+30', balance: 51 }
-            ]
-        },
-        {
-            id: 10,
-            sku: 'APP-401',
-            name: 'Crispy Calamari Fritti',
-            barcode: '4800051283720',
-            description: 'Tender squid rings lightly dusted in seasoned flour with caper garlic aioli.',
-            category: 'Appetizers & Starters',
-            subcategory: 'Deep Fried',
-            unit: 'Plate',
-            packSize: '250g Serving',
-            costPrice: 120.00,
-            sellingPrice: 280.00,
-            taxRate: '12% VAT',
-            supplier: 'Pacific Seafood Logistics',
-            allergens: ['Gluten', 'Seafood'],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 10,
-            targetStock: 30,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 16, reserved: 0, reorder: 10 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0014', type: 'Stock In', qty: '+20', balance: 20 }
-            ]
-        },
-        {
-            id: 11,
-            sku: 'PKG-501',
-            name: 'Kraft Takeout Box (Medium)',
-            barcode: '4800067192834',
-            description: 'Eco-friendly biodegradable paperboard container with grease-resistant lining.',
-            category: 'Packaging & Disposables',
-            subcategory: 'Boxes & Containers',
-            unit: 'Piece',
-            packSize: 'Pack of 50',
-            costPrice: 8.50,
-            sellingPrice: 15.00,
-            taxRate: '12% VAT',
-            supplier: 'GreenPack Solutions',
-            allergens: [],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 100,
-            targetStock: 500,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 350, reserved: 0, reorder: 100 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0044', type: 'Stock In', qty: '+300', balance: 350 }
-            ]
-        },
-        {
-            id: 12,
-            sku: 'SYR-601',
-            name: 'Caramel Macchiato Artisan Syrup',
-            barcode: '4800078291039',
-            description: 'Slow-cooked golden butter caramel syrup with roasted sugar undertones (750ml).',
-            category: 'Syrups & Flavors',
-            subcategory: 'Flavor Syrups',
-            unit: 'Bottle',
-            packSize: '750ml Bottle',
-            costPrice: 290.00,
-            sellingPrice: 420.00,
-            taxRate: '12% VAT',
-            supplier: 'Monin Specialty Distributors',
-            allergens: [],
-            isActive: true,
-            trackStock: true,
-            reorderPoint: 8,
-            targetStock: 25,
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 14, reserved: 0, reorder: 8 }
-            ],
-            ledger: [
-                { ref: 'PO-2026-0037', type: 'Stock In', qty: '+15', balance: 22 }
-            ]
-        }
-    ];
+    const INITIAL_CATEGORIES = [];
 
     // Reactive State Store
     const DEFAULT_LEVEL_NAMES = {
@@ -542,13 +214,60 @@
         2: 'Cat 2'
     };
 
+    const pcServerData = window.ProductCategoriesConfig?.data || {};
+    const pcRoutes = window.ProductCategoriesConfig?.routes || {};
+    const pcCsrfToken = window.ProductCategoriesConfig?.csrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+    function mapServerProductToClient(p) {
+        return {
+            id: Number(p.id),
+            sku: p.sku,
+            name: p.name,
+            barcode: p.barcode || '',
+            description: p.description || '',
+            imageUrl: p.image_url || '',
+            itemType: p.item_type || 'goods',
+            categoryPath: Array.isArray(p.category_path) && p.category_path.length > 0 ? p.category_path : [p.category || 'Uncategorized'],
+            category: p.category || 'Uncategorized',
+            subcategory: p.subcategory || 'Standard',
+            unit: p.uom || p.unit || 'PCS',
+            packSize: p.pack_size || '1',
+            costPrice: Number(p.cost_price || 0),
+            sellingPrice: Number(p.selling_price || 0),
+            taxRate: p.tax_rate || '12% VAT',
+            supplier: p.supplier || '',
+            allergens: Array.isArray(p.allergens) ? p.allergens : [],
+            variants: Array.isArray(p.variants) ? p.variants : [],
+            isActive: p.is_active !== false,
+            trackStock: p.track_stock !== false,
+            trackPhysicalStock: p.track_stock !== false,
+            trackingBy: p.tracking_by || 'lots',
+            hasBom: Boolean(p.has_bom),
+            explodeBomOnSale: Boolean(p.has_bom),
+            canBeSold: p.can_be_sold !== false,
+            canBePurchased: p.can_be_purchased !== false,
+            reorderPoint: Number(p.min_stock || 0),
+            targetStock: Number(p.target_stock || p.max_stock || 0),
+            storageLocation: p.storage_location || 'Main Storage / Dry Warehouse',
+            branches: Array.isArray(p.branches) ? p.branches : [],
+            ledger: Array.isArray(p.ledger) ? p.ledger : []
+        };
+    }
+
+    const serverProductsList = Array.isArray(pcServerData.initialProducts)
+        ? pcServerData.initialProducts.map(mapServerProductToClient)
+        : [];
+    const serverCategoriesList = Array.isArray(pcServerData.initialCategories)
+        ? pcServerData.initialCategories.map(c => c.name).filter(Boolean)
+        : [];
+
     window.AppStore = {
-        categories: JSON.parse(localStorage.getItem('rms_product_categories')) || INITIAL_CATEGORIES,
-        categoryInfo: JSON.parse(localStorage.getItem('rms_category_info')) || {},
-        categoryMeta: Object.assign({}, DEFAULT_CATEGORY_META, JSON.parse(localStorage.getItem('rms_category_meta')) || {}),
-        categoryNodes: JSON.parse(localStorage.getItem('rms_category_nodes')) || null,
-        categoryLevelNames: Object.assign({}, DEFAULT_LEVEL_NAMES, JSON.parse(localStorage.getItem('rms_category_level_names')) || {}),
-        products: JSON.parse(localStorage.getItem('rms_inventory_products')) || INITIAL_PRODUCTS,
+        categories: serverCategoriesList,
+        categoryInfo: {},
+        categoryMeta: Object.assign({}, DEFAULT_CATEGORY_META),
+        categoryNodes: null,
+        categoryLevelNames: Object.assign({}, DEFAULT_LEVEL_NAMES),
+        products: serverProductsList,
         activeWorkspaceTab: 'catalog',
         activeCategory: 'ALL',
         searchQuery: '',
@@ -600,53 +319,56 @@
         return path[level - 1] || '';
     }
 
-    // Initialize / Migrate Hierarchical Category Nodes from existing Categories & Product Subcategories
+    // Initialize / Migrate Hierarchical Category Nodes from Server Database Categories & Products
     function initializeCategoryHierarchy() {
-        if (!Array.isArray(window.AppStore.categoryNodes) || window.AppStore.categoryNodes.length === 0) {
-            const nodes = [];
-            const seen = new Set();
+        const nodes = [];
+        const seen = new Set();
 
-            // 1. Seed root categories (Level 1)
-            (window.AppStore.categories || INITIAL_CATEGORIES).forEach(catName => {
-                const clean = String(catName || '').trim();
-                if (!clean || seen.has(clean.toLowerCase())) return;
-                seen.add(clean.toLowerCase());
-                const meta = getCategoryMeta(clean);
-                nodes.push({
-                    name: clean,
-                    parentName: null,
-                    level: 1,
-                    icon: meta.icon || 'ph-tag',
-                    color: meta.color || 'purple',
-                    description: window.AppStore.categoryInfo[clean] || ''
-                });
+        // 1. Seed categories from SQLite database first (authoritative)
+        const serverCats = Array.isArray(pcServerData.initialCategories) ? pcServerData.initialCategories : [];
+        serverCats.forEach(catObj => {
+            const clean = String(catObj?.name || '').trim();
+            if (!clean || seen.has(clean.toLowerCase())) return;
+            seen.add(clean.toLowerCase());
+            const icon = catObj.icon || 'ph-tag';
+            const color = catObj.badge_color || 'purple';
+            const desc = catObj.description || '';
+            window.AppStore.categoryMeta[clean] = { icon, color };
+            if (desc) window.AppStore.categoryInfo[clean] = desc;
+            nodes.push({
+                name: clean,
+                parentName: catObj.parent_name || null,
+                level: Number(catObj.level || 1),
+                icon,
+                color,
+                description: desc
             });
+        });
 
-            // 2. Seed child categories (Level 2+) from products
-            (window.AppStore.products || []).forEach(p => {
-                const path = getProductCategoryPath(p);
-                p.categoryPath = path;
-                for (let i = 0; i < path.length; i++) {
-                    const cName = String(path[i] || '').trim();
-                    if (!cName) continue;
-                    const parentName = i > 0 ? String(path[i - 1] || '').trim() : null;
-                    if (!seen.has(cName.toLowerCase())) {
-                        seen.add(cName.toLowerCase());
-                        const parentMeta = parentName ? getCategoryMeta(parentName) : getCategoryMeta(cName);
-                        nodes.push({
-                            name: cName,
-                            parentName: parentName,
-                            level: i + 1,
-                            icon: parentMeta.icon || 'ph-tag',
-                            color: parentMeta.color || 'purple',
-                            description: window.AppStore.categoryInfo[cName] || ''
-                        });
-                    }
+        // 2. Seed any category names on products not yet listed
+        (window.AppStore.products || []).forEach(p => {
+            const path = getProductCategoryPath(p);
+            p.categoryPath = path;
+            for (let i = 0; i < path.length; i++) {
+                const cName = String(path[i] || '').trim();
+                if (!cName) continue;
+                const parentName = i > 0 ? String(path[i - 1] || '').trim() : null;
+                if (!seen.has(cName.toLowerCase())) {
+                    seen.add(cName.toLowerCase());
+                    const parentMeta = parentName ? getCategoryMeta(parentName) : getCategoryMeta(cName);
+                    nodes.push({
+                        name: cName,
+                        parentName: parentName,
+                        level: i + 1,
+                        icon: parentMeta.icon || 'ph-tag',
+                        color: parentMeta.color || 'purple',
+                        description: window.AppStore.categoryInfo[cName] || ''
+                    });
                 }
-            });
+            }
+        });
 
-            window.AppStore.categoryNodes = nodes;
-        }
+        window.AppStore.categoryNodes = nodes;
 
         // Ensure all products have normalized categoryPath
         (window.AppStore.products || []).forEach(p => {
@@ -1124,9 +846,13 @@
         if (isOpen) {
             dropdown.classList.remove('is-active');
             if (triggerBtn) triggerBtn.classList.remove('is-active');
+            if (window.RmsTopLayer) window.RmsTopLayer.detach(dropdown);
         } else {
             dropdown.classList.add('is-active');
             if (triggerBtn) triggerBtn.classList.add('is-active');
+            if (window.RmsTopLayer && triggerBtn) {
+                window.RmsTopLayer.attach(dropdown, triggerBtn, { align: 'right', minWidth: 380, maxWidth: 440, maxHeight: 460 });
+            }
         }
     };
 
@@ -1799,7 +1525,10 @@
 
     function hideCategoryAutocomplete() {
         const drop = document.getElementById('catAutocompleteDropdown');
-        if (drop) drop.classList.remove('is-open');
+        if (drop) {
+            drop.classList.remove('is-open');
+            if (window.RmsTopLayer) window.RmsTopLayer.detach(drop);
+        }
     }
 
     window.handleCategoryInputCheck = function(typedVal) {
@@ -1836,6 +1565,10 @@
                 </div>
             `).join('');
             drop.classList.add('is-open');
+            const nameInput = document.getElementById('modalCategoryName');
+            if (window.RmsTopLayer && nameInput) {
+                window.RmsTopLayer.attach(drop, nameInput, { align: 'left', minWidth: nameInput.offsetWidth || 260, maxWidth: 480, maxHeight: 200, gap: 4 });
+            }
         } else {
             hideCategoryAutocomplete();
         }
@@ -1847,7 +1580,7 @@
         handleCategoryInputCheck(name);
     };
 
-    window.handleCreateCategory = function(e) {
+    window.handleCreateCategory = async function(e) {
         e.preventDefault();
         const catName = document.getElementById('modalCategoryName').value.trim();
         const catDesc = document.getElementById('modalCategoryDesc').value.trim();
@@ -1865,7 +1598,7 @@
         );
 
         if (isDuplicate) {
-            showToast(`Category "${catName}" already exists!`);
+            showToast(`Category "${catName}" already exists!`, 'error');
             const warn = document.getElementById('catDuplicateWarning');
             if (warn) warn.classList.add('is-visible');
             return;
@@ -1873,6 +1606,33 @@
 
         const parentNode = parentName ? getCategoryNode(parentName) : null;
         const newLevel = parentNode ? (parentNode.level + 1) : 1;
+
+        try {
+            const resp = await fetch(pcRoutes.saveCategory || '/inventory/api/categories/save', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': pcCsrfToken,
+                },
+                body: JSON.stringify({
+                    original_name: originalName || null,
+                    name: catName,
+                    parent_name: parentName,
+                    level: newLevel,
+                    icon: catIcon,
+                    color: catColor,
+                    description: catDesc,
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.message || 'Failed to save category to database.');
+            }
+        } catch (err) {
+            showToast(err.message || 'Database error saving category.', 'error');
+            return;
+        }
 
         if (!window.AppStore.categoryLevelNames[newLevel]) {
             window.AppStore.categoryLevelNames[newLevel] = `Cat ${newLevel}`;
@@ -1889,13 +1649,11 @@
                 existingNode.color = catColor;
                 existingNode.description = catDesc;
             }
-            // Update children pointing to originalName
             (window.AppStore.categoryNodes || []).forEach(n => {
                 if (n.parentName && n.parentName.toLowerCase() === originalName.toLowerCase()) {
                     n.parentName = catName;
                 }
             });
-            // Migrate products containing originalName in categoryPath / category / subcategory
             window.AppStore.products.forEach(p => {
                 const path = getProductCategoryPath(p);
                 const updatedPath = path.map(c => (c.toLowerCase() === originalName.toLowerCase() ? catName : c));
@@ -1920,39 +1678,33 @@
                 description: catDesc
             });
 
-            // Ensure new level column is visible in table
             const colId = `cat_level_${newLevel}`;
             if (!activeColumnIds.includes(colId)) {
                 activeColumnIds.push(colId);
                 localStorage.setItem('rms_product_columns', JSON.stringify(activeColumnIds));
             }
 
-            // If we are inside the Product Details tab, auto-select the newly created category at its level
             if (parentName && currentFormCategoryPath[newLevel - 2] && currentFormCategoryPath[newLevel - 2].toLowerCase() === parentName.toLowerCase()) {
                 currentFormCategoryPath[newLevel - 1] = catName;
             } else if (!parentName && !currentFormCategoryPath[0]) {
                 currentFormCategoryPath[0] = catName;
             }
 
-            showToast(`Category "${catName}" created in ${getCategoryLevelLabel(newLevel)}!`);
+            showToast(`Category "${catName}" saved to database!`);
         }
 
-        // Recompute tree levels cleanly
         getOrderedCategoryTreeNodes();
         window.AppStore.categoryInfo[catName] = catDesc;
         window.AppStore.categoryMeta[catName] = { icon: catIcon, color: catColor };
 
         persistCategoryHierarchy();
-        localStorage.setItem('rms_inventory_products', JSON.stringify(window.AppStore.products));
-        localStorage.removeItem('rms_stocks_ledger');
-
         syncCategoryControls();
         renderTableHeaders();
         renderMasterList();
         closeNewCategoryModal();
     };
 
-    window.confirmDeleteCategory = function(catName, itemCount) {
+    window.confirmDeleteCategory = async function(catName, itemCount) {
         if (catName === 'Uncategorized') {
             showToast('The "Uncategorized" section cannot be deleted.');
             return;
@@ -1967,6 +1719,25 @@
             : `Are you sure you want to delete category "${catName}"?`;
 
         if (!confirm(confirmText)) return;
+
+        try {
+            const resp = await fetch(pcRoutes.deleteCategory || '/inventory/api/categories', {
+                method: 'DELETE',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': pcCsrfToken,
+                },
+                body: JSON.stringify({ name: catName }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.message || 'Failed to delete category.');
+            }
+        } catch (err) {
+            showToast(err.message || 'Database error deleting category.', 'error');
+            return;
+        }
 
         const nodeToDelete = getCategoryNode(catName);
         const parentOfDeleted = nodeToDelete ? nodeToDelete.parentName : null;
@@ -2009,8 +1780,6 @@
 
         getOrderedCategoryTreeNodes();
         persistCategoryHierarchy();
-        localStorage.setItem('rms_inventory_products', JSON.stringify(window.AppStore.products));
-        localStorage.removeItem('rms_stocks_ledger');
 
         syncCategoryControls();
         renderTableHeaders();
@@ -2637,13 +2406,12 @@
         if (product && product.supplierBenchmarks && product.supplierBenchmarks.length > 0) {
             suppliers = product.supplierBenchmarks;
         } else {
-            // Generate standard mock supplier quotes based on product context
-            const primarySup = (product && product.supplier) ? product.supplier : 'Direct Import Supply Corp';
-            suppliers = [
-                { name: primarySup, price: Math.round(baseCost * 100) / 100, updated: '2 days ago' },
-                { name: 'Apex Premier Distro', price: Math.round(baseCost * 1.08 * 100) / 100, updated: '1 week ago' },
-                { name: 'Global Goods Wholesale Hub', price: Math.round(baseCost * 0.95 * 100) / 100, updated: 'Yesterday' }
-            ];
+            suppliers = [];
+        }
+
+        if (suppliers.length === 0) {
+            supplierPricesListBody.innerHTML = `<div style="padding: 12px; font-size: 0.78rem; color: var(--inv-text-muted); text-align: center;">No supplier quotes linked yet.</div>`;
+            return;
         }
 
         // Find lowest affordable price
@@ -2880,104 +2648,11 @@
     };
 
     function getMockLocationsForProduct(product) {
-        const cat = (product && product.category) || 'General';
-        const isCold = cat.toLowerCase().includes('bev') || cat.toLowerCase().includes('dairy') || cat.toLowerCase().includes('meat') || cat.toLowerCase().includes('syrup');
-        const zoneName = isCold ? 'Zone A: Cold Storage / Chiller' : 'Zone B: Dry Goods & Grains';
-        const zoneCode = isCold ? 'ZA' : 'ZB';
-
-        return [
-            {
-                facility: 'Power Mac Center - Main HQ',
-                zone: zoneName,
-                rack: 'Aisle 1 • Rack 02',
-                bin: `WH-MAIN-${zoneCode}-R02-B01`,
-                behavior: 'Storage',
-                onHand: 24,
-                reserved: 2,
-                available: 22
-            },
-            {
-                facility: 'Power Mac Center - Main HQ',
-                zone: 'Zone S: Inbound Staging & QA',
-                rack: 'QA Bench 01',
-                bin: 'WH-MAIN-ZS-QA-B01',
-                behavior: 'Staging',
-                onHand: 6,
-                reserved: 0,
-                available: 6
-            },
-            {
-                facility: 'Makati Greenbelt Kiosk',
-                zone: 'Front Bar / Station B',
-                rack: 'Under-counter Shelf 1',
-                bin: 'WH-MKT-BAR-S01-B03',
-                behavior: 'Storage',
-                onHand: 18,
-                reserved: 1,
-                available: 17
-            },
-            {
-                facility: 'BGC High Street Branch',
-                zone: 'Pantry Stockroom',
-                rack: 'Shelving Unit 04',
-                bin: 'WH-BGC-PN-S04-B02',
-                behavior: 'Storage',
-                onHand: 35,
-                reserved: 4,
-                available: 31
-            }
-        ];
+        return Array.isArray(product?.locations) ? product.locations : [];
     }
 
     function getMockLedgerForProduct(product) {
-        const supplierName = (product && product.supplier) ? product.supplier : 'Accredited Vendor Supply';
-        return [
-            {
-                date: 'Sep 21, 2026',
-                ref: 'PO-2026-0041',
-                type: 'Stock In (GRN)',
-                source: supplierName,
-                destination: 'Central Commissary • Dock Receiving',
-                qty: '+50',
-                balance: 95
-            },
-            {
-                date: 'Sep 20, 2026',
-                ref: 'TRF-2026-0018',
-                type: 'Internal Transfer',
-                source: 'Central Commissary (WH-MAIN)',
-                destination: 'Makati Greenbelt Kiosk (WH-MKT)',
-                qty: '-12',
-                balance: 45
-            },
-            {
-                date: 'Sep 19, 2026',
-                ref: 'POS-2026-9182',
-                type: 'POS Sale (Deduction)',
-                source: 'Makati Kiosk • Front Bar',
-                destination: 'Customer Order #9182 (Walk-in)',
-                qty: '-2',
-                balance: 57
-            },
-            {
-                date: 'Sep 18, 2026',
-                ref: 'BOM-2026-005',
-                type: 'Recipe Batch Production',
-                source: 'Central Commissary Cold Storage',
-                destination: 'Kitchen Prep Batch Kettle #2',
-                qty: '-8',
-                balance: 59
-            },
-            {
-                date: 'Sep 15, 2026',
-                ref: 'ADJ-2026-002',
-                type: 'Cycle Count Audit',
-                source: 'Physical Warehouse Audit',
-                destination: 'Inventory Variance Reconciliation',
-                qty: '+2',
-                balance: 67
-            }
-        ];
+        return Array.isArray(product?.ledger) ? product.ledger : [];
     }
 
     window.renderProductVariantsEditor = function() {
@@ -3247,10 +2922,8 @@
             formSupplier.value = '';
             formProfitMargin.value = '0.0%';
 
-            currentDrawerBranches = [
-                { name: 'Power Mac Center - Main HQ', onHand: 0, reserved: 0, reorder: 15 }
-            ];
-            currentDrawerLocations = getMockLocationsForProduct(null);
+            currentDrawerBranches = [];
+            currentDrawerLocations = [];
             currentDrawerLedgers = [];
 
             renderBranchSubtablePage();
@@ -3317,11 +2990,9 @@
             formSupplier.value = product.supplier || '';
             updateMarginCalculation();
 
-            currentDrawerBranches = product.branches || [
-                { name: 'Power Mac Center - Main HQ', onHand: 24, reserved: 0, reorder: product.reorderPoint || 15 }
-            ];
-            currentDrawerLocations = product.locations || getMockLocationsForProduct(product);
-            currentDrawerLedgers = (product.ledger && product.ledger[0]?.source) ? product.ledger : getMockLedgerForProduct(product);
+            currentDrawerBranches = Array.isArray(product.branches) ? product.branches : [];
+            currentDrawerLocations = Array.isArray(product.locations) ? product.locations : [];
+            currentDrawerLedgers = Array.isArray(product.ledger) ? product.ledger : [];
 
             renderBranchSubtablePage();
             renderLocationSubtablePage();
@@ -3583,7 +3254,7 @@
         }
     };
 
-    function saveProductChanges(e) {
+    async function saveProductChanges(e) {
         if (e) e.preventDefault();
 
         const idVal = formId.value;
@@ -3702,7 +3373,7 @@
         }
 
         const updatedRecord = {
-            id: newId,
+            id: isNew ? null : newId,
             sku: formSku.value.trim(),
             barcode: formBarcode.value.trim(),
             name: formName.value.trim(),
@@ -3729,118 +3400,111 @@
             costPrice: parseFloat(formCostPrice.value) || 0,
             sellingPrice: parseFloat(formSellingPrice.value) || 0,
             taxRate: formTaxRate.value,
-            supplier: formSupplier.value.trim() || 'Direct Supply',
-            locations: getMockLocationsForProduct(newId, formSku.value.trim()),
-            branches: [
-                { name: 'Power Mac Center - Main HQ', onHand: 42, reserved: 2, reorder: Number(formReorderPoint.value) || 20 },
-                { name: 'Makati Greenbelt Kiosk', onHand: 18, reserved: 0, reorder: 15 },
-                { name: 'BGC High Street Branch', onHand: 35, reserved: 4, reorder: 20 }
-            ],
-            ledger: [
-                { ref: 'ADJ-' + Math.floor(1000 + Math.random() * 9000), type: 'Catalog Update', qty: '+0', balance: 95 }
-            ]
+            supplier: formSupplier.value.trim() || '',
+            locations: [],
+            branches: [],
+            ledger: []
         };
 
-        const currentUser = {
-            name: 'John Abiguero',
-            email: 'jabiguero@dorothydiaz.internal',
-            role: 'Lead Inventory Admin'
-        };
-
-        if (isNew) {
-            const initialLog = createAuditEntry(currentUser, 'CREATED', `Initial catalog registration for "${updatedRecord.name}"`, [
-                { field: 'SKU Code', oldValue: '—', newValue: updatedRecord.sku },
-                { field: 'Product Name', oldValue: '—', newValue: updatedRecord.name },
-                { field: 'Offering Type', oldValue: '—', newValue: updatedRecord.itemType === 'service' ? 'Service / Labor' : (updatedRecord.itemType === 'both' ? 'Both (Hybrid Bundle)' : 'Physical Goods') },
-                { field: 'Category', oldValue: '—', newValue: updatedRecord.category },
-                { field: 'Unit of Measure', oldValue: '—', newValue: `${updatedRecord.unit} (${updatedRecord.packSize})` },
-                { field: 'Cost Price', oldValue: '—', newValue: formatPHP(updatedRecord.costPrice) },
-                { field: 'Selling Price', oldValue: '—', newValue: formatPHP(updatedRecord.sellingPrice) },
-                { field: 'Track Physical Stock', oldValue: '—', newValue: updatedRecord.trackPhysicalStock ? 'Yes (Counted in Stocks Overview)' : 'No (Non-Physical / Service)' },
-                { field: 'Explode Recipe on Sale', oldValue: '—', newValue: updatedRecord.explodeBomOnSale ? 'Yes (Deducts Sub-ingredients)' : 'No (Deducts Item Directly)' }
-            ]);
-            updatedRecord.createdAt = initialLog.formattedDate;
-            updatedRecord.createdBy = `${currentUser.name} (${currentUser.role})`;
-            updatedRecord.auditLogs = [initialLog];
-            window.AppStore.products.unshift(updatedRecord);
-            showToast(`Product "${updatedRecord.name}" successfully created!`);
-        } else {
-            const index = window.AppStore.products.findIndex(p => p.id === newId);
-            if (index !== -1) {
-                const existingProd = window.AppStore.products[index];
-                updatedRecord.branches = existingProd.branches || updatedRecord.branches;
-                updatedRecord.locations = existingProd.locations || updatedRecord.locations;
-                updatedRecord.ledger = existingProd.ledger || updatedRecord.ledger;
-                updatedRecord.createdAt = existingProd.createdAt || 'Sep 15, 2026 • 09:30 AM';
-                updatedRecord.createdBy = existingProd.createdBy || 'Dorothy Diaz (System Admin)';
-
-                const changes = [];
-                if (existingProd.name !== updatedRecord.name) changes.push({ field: 'Product Name', oldValue: existingProd.name, newValue: updatedRecord.name });
-                if (existingProd.sku !== updatedRecord.sku) changes.push({ field: 'SKU Code', oldValue: existingProd.sku, newValue: updatedRecord.sku });
-                if ((existingProd.itemType || 'goods') !== updatedRecord.itemType) {
-                    changes.push({
-                        field: 'Offering Type',
-                        oldValue: existingProd.itemType || 'goods',
-                        newValue: updatedRecord.itemType
-                    });
-                }
-                if (existingProd.category !== updatedRecord.category) changes.push({ field: 'Category', oldValue: existingProd.category, newValue: updatedRecord.category });
-                if (existingProd.subcategory !== updatedRecord.subcategory) changes.push({ field: 'Subcategory', oldValue: existingProd.subcategory || 'Standard', newValue: updatedRecord.subcategory || 'Standard' });
-                if (existingProd.unit !== updatedRecord.unit) changes.push({ field: 'Unit of Measure', oldValue: existingProd.unit, newValue: updatedRecord.unit });
-                if (String(existingProd.packSize) !== String(updatedRecord.packSize)) changes.push({ field: 'Pack Size', oldValue: String(existingProd.packSize), newValue: String(updatedRecord.packSize) });
-                if (Number(existingProd.costPrice) !== Number(updatedRecord.costPrice)) changes.push({ field: 'Cost Price', oldValue: formatPHP(existingProd.costPrice), newValue: formatPHP(updatedRecord.costPrice) });
-                if (Number(existingProd.sellingPrice) !== Number(updatedRecord.sellingPrice)) changes.push({ field: 'Selling Price', oldValue: formatPHP(existingProd.sellingPrice), newValue: formatPHP(updatedRecord.sellingPrice) });
-                if (existingProd.canBeSold !== updatedRecord.canBeSold) changes.push({ field: 'Can be Sold', oldValue: existingProd.canBeSold ? 'Yes' : 'No', newValue: updatedRecord.canBeSold ? 'Yes' : 'No' });
-                if (existingProd.canBePurchased !== updatedRecord.canBePurchased) changes.push({ field: 'Can be Purchased', oldValue: existingProd.canBePurchased ? 'Yes' : 'No', newValue: updatedRecord.canBePurchased ? 'Yes' : 'No' });
-                if ((existingProd.trackPhysicalStock ?? existingProd.trackStock) !== updatedRecord.trackPhysicalStock) changes.push({ field: 'Track Physical Stock', oldValue: (existingProd.trackPhysicalStock ?? existingProd.trackStock) ? 'Yes' : 'No', newValue: updatedRecord.trackPhysicalStock ? 'Yes' : 'No' });
-                if ((existingProd.trackingBy || 'lots') !== updatedRecord.trackingBy) changes.push({ field: 'Track Inventory By', oldValue: existingProd.trackingBy || 'lots', newValue: updatedRecord.trackingBy });
-                if ((existingProd.variants || []).length !== (updatedRecord.variants || []).length) changes.push({ field: 'Product Variants', oldValue: `${(existingProd.variants || []).length} variant(s)`, newValue: `${(updatedRecord.variants || []).length} variant(s)` });
-                if ((existingProd.explodeBomOnSale ?? existingProd.hasBom) !== updatedRecord.explodeBomOnSale) changes.push({ field: 'Explode Recipe on Sale', oldValue: (existingProd.explodeBomOnSale ?? existingProd.hasBom) ? 'Yes' : 'No', newValue: updatedRecord.explodeBomOnSale ? 'Yes' : 'No' });
-                if (existingProd.isActive !== updatedRecord.isActive) changes.push({ field: 'Status', oldValue: existingProd.isActive ? 'Active' : 'Inactive', newValue: updatedRecord.isActive ? 'Active' : 'Inactive' });
-
-                if (changes.length > 0) {
-                    let actionType = 'UPDATED';
-                    if (changes.some(c => c.field === 'Selling Price' || c.field === 'Cost Price')) actionType = 'PRICE_CHANGE';
-                    if (changes.some(c => c.field === 'Explode Recipe on Sale' || c.field === 'Has BOM')) actionType = 'BOM_CHANGE';
-
-                    const log = createAuditEntry(currentUser, actionType, `Updated ${changes.length} product propert${changes.length === 1 ? 'y' : 'ies'}`, changes);
-                    updatedRecord.auditLogs = [log, ...(existingProd.auditLogs || [])];
-                } else {
-                    updatedRecord.auditLogs = existingProd.auditLogs || [];
-                }
-
-                window.AppStore.products[index] = updatedRecord;
-            }
-            showToast(`Product "${updatedRecord.name}" successfully updated!`);
-        }
-
-        localStorage.setItem('rms_inventory_products', JSON.stringify(window.AppStore.products));
-        localStorage.removeItem('rms_stocks_ledger');
-
-        // Auto-sync BOM catalog entry with rms_boms
         try {
-            let boms = JSON.parse(localStorage.getItem('rms_boms')) || [];
-            const existingBomIdx = boms.findIndex(b => b.productId === newId);
-            if (updatedRecord.hasBom) {
-                if (existingBomIdx === -1) {
-                    boms.unshift({
-                        productId: newId,
-                        yield: 1,
-                        ingredients: []
-                    });
-                    localStorage.setItem('rms_boms', JSON.stringify(boms));
-                }
-            } else {
-                if (existingBomIdx !== -1 && (!boms[existingBomIdx].ingredients || boms[existingBomIdx].ingredients.length === 0)) {
-                    boms.splice(existingBomIdx, 1);
-                    localStorage.setItem('rms_boms', JSON.stringify(boms));
-                }
+            const resp = await fetch(pcRoutes.saveItem || '/inventory/api/items/save', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': pcCsrfToken,
+                },
+                body: JSON.stringify({
+                    id: isNew ? null : Number(idVal),
+                    sku: updatedRecord.sku,
+                    barcode: updatedRecord.barcode || null,
+                    name: updatedRecord.name,
+                    category: updatedRecord.category,
+                    subcategory: updatedRecord.subcategory,
+                    category_path: updatedRecord.categoryPath,
+                    description: updatedRecord.description || null,
+                    uom: updatedRecord.unit,
+                    pack_size: updatedRecord.packSize,
+                    item_type: updatedRecord.itemType,
+                    cost_price: updatedRecord.costPrice,
+                    selling_price: updatedRecord.sellingPrice,
+                    min_stock: updatedRecord.reorderPoint,
+                    target_stock: updatedRecord.targetStock,
+                    tax_rate: updatedRecord.taxRate,
+                    supplier: updatedRecord.supplier,
+                    tracking_by: updatedRecord.trackingBy,
+                    track_stock: updatedRecord.trackPhysicalStock,
+                    has_bom: updatedRecord.hasBom,
+                    can_be_sold: updatedRecord.canBeSold,
+                    can_be_purchased: updatedRecord.canBePurchased,
+                    allergens: updatedRecord.allergens,
+                    variants: updatedRecord.variants,
+                    image_url: updatedRecord.imageUrl || null,
+                    is_active: updatedRecord.isActive,
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success || !data.item) {
+                const msg = data.message || (data.errors ? Object.values(data.errors).flat().join(' ') : 'Failed to save product.');
+                throw new Error(msg);
             }
-        } catch (e) {
-            console.warn('BOM storage sync:', e);
-        }
 
-        closeProductDrawer();
+            const persisted = mapServerProductToClient(data.item);
+            updatedRecord.id = persisted.id;
+            const persistedId = persisted.id;
+
+            const currentUser = {
+                name: 'John Abiguero',
+                email: 'jabiguero@dorothydiaz.internal',
+                role: 'Lead Inventory Admin'
+            };
+
+            if (isNew) {
+                const initialLog = createAuditEntry(currentUser, 'CREATED', `Saved product "${persisted.name}" to database`, [
+                    { field: 'SKU Code', oldValue: '—', newValue: persisted.sku },
+                    { field: 'Product Name', oldValue: '—', newValue: persisted.name },
+                    { field: 'Category', oldValue: '—', newValue: persisted.category },
+                    { field: 'Selling Price', oldValue: '—', newValue: formatPHP(persisted.sellingPrice) },
+                ]);
+                persisted.createdAt = initialLog.formattedDate;
+                persisted.createdBy = `${currentUser.name} (${currentUser.role})`;
+                persisted.auditLogs = [initialLog];
+                window.AppStore.products.unshift(persisted);
+                showToast(`Product "${persisted.name}" saved to database!`);
+            } else {
+                const index = window.AppStore.products.findIndex(p => Number(p.id) === Number(persistedId));
+                if (index !== -1) {
+                    const existingProd = window.AppStore.products[index];
+                    persisted.auditLogs = existingProd.auditLogs || [];
+                    persisted.createdAt = existingProd.createdAt;
+                    persisted.createdBy = existingProd.createdBy;
+                    window.AppStore.products[index] = persisted;
+                } else {
+                    window.AppStore.products.unshift(persisted);
+                }
+                showToast(`Product "${persisted.name}" updated in database!`);
+            }
+
+            // Ensure category node exists locally too
+            selectedPath.forEach((lvlName, idx) => {
+                if (lvlName && !getCategoryNode(lvlName)) {
+                    window.AppStore.categoryNodes.push({
+                        name: lvlName,
+                        parentName: idx > 0 ? selectedPath[idx - 1] : null,
+                        level: idx + 1,
+                        icon: 'ph-tag',
+                        color: 'purple',
+                        description: ''
+                    });
+                }
+            });
+            persistCategoryHierarchy();
+            syncCategoryControls();
+            renderMasterList();
+            closeProductDrawer();
+        } catch (err) {
+            showToast(err.message || 'Database error saving product.', 'error');
+        }
     }
 
     // =========================================================================
@@ -4075,45 +3739,66 @@
         reader.readAsText(file);
     }
 
-    window.confirmImportProducts = function() {
+    window.confirmImportProducts = async function() {
         if (!importedParsedProducts || importedParsedProducts.length === 0) {
             showToast('No products ready for import.');
             return;
         }
 
-        // Upsert into categories if new categories were discovered
-        importedParsedProducts.forEach(p => {
-            if (p.category && !window.AppStore.categories.includes(p.category)) {
-                window.AppStore.categories.push(p.category);
+        try {
+            const resp = await fetch(pcRoutes.importItems || '/inventory/api/items/import', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': pcCsrfToken,
+                },
+                body: JSON.stringify({
+                    items: importedParsedProducts.map(item => ({
+                        sku: item.sku,
+                        name: item.name,
+                        barcode: item.barcode || null,
+                        category: item.category || 'Uncategorized',
+                        subcategory: item.subcategory || 'Standard',
+                        description: item.description || null,
+                        uom: item.unit || item.uom || 'PCS',
+                        cost_price: Number(item.costPrice || 0),
+                        selling_price: Number(item.sellingPrice || 0),
+                        tax_rate: item.taxRate || '12% VAT',
+                        supplier: item.supplier || '',
+                        allergens: Array.isArray(item.allergens) ? item.allergens : [],
+                        is_active: item.isActive !== false,
+                    })),
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.message || 'Failed to import products.');
             }
-        });
-        localStorage.setItem('rms_product_categories', JSON.stringify(window.AppStore.categories));
 
-        // Merge or replace by SKU
-        const existingProducts = [...window.AppStore.products];
-        let addedCount = 0;
-        let updatedCount = 0;
+            const existingProducts = [...window.AppStore.products];
+            (data.items || []).map(mapServerProductToClient).forEach(saved => {
+                if (saved.category && !window.AppStore.categories.includes(saved.category)) {
+                    window.AppStore.categories.push(saved.category);
+                }
+                const idx = existingProducts.findIndex(p => Number(p.id) === Number(saved.id) || p.sku.toLowerCase() === saved.sku.toLowerCase());
+                if (idx !== -1) {
+                    existingProducts[idx] = saved;
+                } else {
+                    existingProducts.unshift(saved);
+                }
+            });
+            window.AppStore.products = existingProducts;
 
-        importedParsedProducts.forEach(item => {
-            const existingIdx = existingProducts.findIndex(p => p.sku.toLowerCase() === item.sku.toLowerCase());
-            if (existingIdx !== -1) {
-                existingProducts[existingIdx] = { ...existingProducts[existingIdx], ...item, id: existingProducts[existingIdx].id };
-                updatedCount++;
-            } else {
-                existingProducts.push(item);
-                addedCount++;
-            }
-        });
+            syncCategoryControls();
+            renderTableHeaders();
+            renderMasterList();
+            closeImportModal();
 
-        window.AppStore.products = existingProducts;
-        localStorage.setItem('rms_inventory_products', JSON.stringify(window.AppStore.products));
-
-        syncCategoryControls();
-        renderTableHeaders();
-        renderMasterList();
-        closeImportModal();
-
-        showToast(`Import finished: ${addedCount} added, ${updatedCount} updated.`);
+            showToast(`Import saved: ${data.added || 0} added, ${data.updated || 0} updated.`);
+        } catch (err) {
+            showToast(err.message || 'Database error importing products.', 'error');
+        }
     };
 
     window.downloadSampleCSV = function() {
@@ -4130,13 +3815,22 @@
         URL.revokeObjectURL(url);
     };
 
-    // Close Category Autocomplete on outside click
+    // Close Category Autocomplete & Column Filter Dropdown on outside click
     document.addEventListener('click', function(e) {
         const drop = document.getElementById('catAutocompleteDropdown');
         const inputWrap = document.querySelector('.inv-cat-input-wrapper');
         if (drop && drop.classList.contains('is-open')) {
-            if (inputWrap && !inputWrap.contains(e.target)) {
-                drop.classList.remove('is-open');
+            if (!drop.contains(e.target) && (!inputWrap || !inputWrap.contains(e.target))) {
+                hideCategoryAutocomplete();
+            }
+        }
+        const colDrop = document.getElementById('tableColumnFilterDropdown');
+        const colBtn = document.getElementById('btnTableColumnFilter');
+        if (colDrop && colDrop.classList.contains('is-active')) {
+            if (!colDrop.contains(e.target) && (!colBtn || !colBtn.contains(e.target))) {
+                colDrop.classList.remove('is-active');
+                if (colBtn) colBtn.classList.remove('is-active');
+                if (window.RmsTopLayer) window.RmsTopLayer.detach(colDrop);
             }
         }
     });

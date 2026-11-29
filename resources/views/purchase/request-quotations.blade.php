@@ -412,9 +412,7 @@
                         <option value="{{ $wh['name'] }}" data-wh-id="{{ $wh['id'] }}">{{ $wh['code'] }} — {{ $wh['name'] }}</option>
                     @endforeach
                     @if(empty($initialWarehouses))
-                        <option value="Central Commissary & Dry Warehouse">WH-MAIN — Central Commissary & Dry Warehouse</option>
-                        <option value="North Cold-Chain & Perishables Hub">WH-COLD — North Cold-Chain & Perishables Hub</option>
-                        <option value="BGC Flagship Back-of-House Storeroom">WH-BGC — BGC Flagship Back-of-House Storeroom</option>
+                        <option value="">No warehouse in scope</option>
                     @endif
                 </select>
             </div>
@@ -743,7 +741,7 @@
 
                     <div class="rfq-doc-party-box">
                         <div class="rfq-doc-party-label">SHIP TO & PROCUREMENT CONDITIONS</div>
-                        <div class="rfq-doc-party-name" id="docDeliveryLocation">Central Commissary</div>
+                        <div class="rfq-doc-party-name" id="docDeliveryLocation">—</div>
                         <div class="rfq-doc-party-text">
                             <strong>Target Delivery Date:</strong> <span id="docTargetDeliveryDate" style="font-weight: 700;">--</span><br>
                             <strong>Payment Terms:</strong> <span id="docPaymentTerms">Net 30 Days</span><br>
@@ -850,7 +848,7 @@
                     <div style="display: flex; align-items: center; gap: 10px;">
                         <i class="ph ph-file-pdf" style="font-size: 26px; color: #dc2626;"></i>
                         <div>
-                            <div style="font-weight: 700; font-size: 0.85rem;" id="emailAttachmentName">RFQ-2026-0042_Request_for_Quotation.pdf</div>
+                            <div style="font-weight: 700; font-size: 0.85rem;" id="emailAttachmentName">Request_for_Quotation.pdf</div>
                             <div style="font-size: 0.75rem; color: #64748b;">Formal System-Generated RFQ Document Preview (Ready)</div>
                         </div>
                     </div>
@@ -1000,7 +998,7 @@
                                 <option value="{{ $wh['name'] }}">{{ $wh['code'] }} — {{ $wh['name'] }}</option>
                             @endforeach
                             @if(empty($initialWarehouses))
-                                <option value="Central Commissary & Dry Warehouse">WH-MAIN — Central Commissary & Dry Warehouse</option>
+                                <option value="">No warehouse in scope</option>
                             @endif
                         </select>
                     </div>
@@ -1091,7 +1089,7 @@
         <div class="rfq-modal-body">
             <div style="background: #faf5ff; border: 1px solid #e9d5ff; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between;">
                 <div>
-                    <div style="font-weight: 800; font-size: 0.9rem; color: #6b21a8;" id="attachedFilesModalRfqRef">RFQ-2026-0044</div>
+                    <div style="font-weight: 800; font-size: 0.9rem; color: #6b21a8;" id="attachedFilesModalRfqRef">—</div>
                     <div style="font-size: 0.76rem; color: #7e22ce;">Attach bill of quantities, technical drawings, spec sheets, or consulting notes.</div>
                 </div>
                 <span class="status-pill draft" id="attachedFilesStageBadge">Drafting</span>

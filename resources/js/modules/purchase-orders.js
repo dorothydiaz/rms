@@ -6,144 +6,11 @@
  * ==========================================================================
  */
 
-// Seeded Item Master Dictionary
-const PO_ITEM_MASTER = [
-    { sku: 'RAW-301', name: 'Barista Whole Fresh Milk', specs: '100% Pure Cow Fresh Chilled Milk', unit: 'Liter', defaultCost: 85.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-302', name: 'Arabica Espresso Beans (Single Origin)', specs: 'Medium-Dark Roast, Highland Benguet Arabica', unit: 'Kg', defaultCost: 550.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-303', name: 'French Butter Blocks Unsalted', specs: '82% Butterfat Culinary Grade', unit: 'Pc', defaultCost: 120.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-304', name: 'Cheddar Melt Shredded Cheese', specs: 'High-Melt Blend for Burgers & Pasta', unit: 'Kg', defaultCost: 320.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-305', name: 'Culinary Whipping Cream 35%', specs: 'UHT Animal Fat Whipping Cream', unit: 'Liter', defaultCost: 180.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-306', name: 'All-Purpose Wheat Flour', specs: 'Unbleached Baking Wheat Flour', unit: 'Kg', defaultCost: 39.20, category: 'Raw Ingredients' },
-    { sku: 'RAW-307', name: 'Farm Fresh Table Eggs XL', specs: 'Grade A Farm Fresh Eggs Tray of 30', unit: 'Pc', defaultCost: 7.50, category: 'Raw Ingredients' },
-    { sku: 'RAW-308', name: 'US Choice Ribeye Beef Primal', specs: 'Grain-Fed Chilled Steer Cut', unit: 'Kg', defaultCost: 840.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-309', name: 'Pork Belly Skin-On Slab', specs: 'Fresh Local Triple-A Liempo Cut', unit: 'Kg', defaultCost: 340.00, category: 'Raw Ingredients' },
-    { sku: 'PKG-501', name: 'Hot Coffee Paper Cups 12oz', specs: 'Double-Wall Insulated Kraft Paper', unit: 'Pc', defaultCost: 4.50, category: 'Packaging' },
-    { sku: 'PKG-502', name: 'Kraft Takeout Food Boxes', specs: 'Greaseproof Food Grade Hinged Clamshell', unit: 'Pc', defaultCost: 8.20, category: 'Packaging' }
-];
+// Server-hydrated Item Master Dictionary
+const PO_ITEM_MASTER = [];
 
-// Seeded PO Directory populated with realistic vendor orders and wet market runs
-const SEEDED_PURCHASE_ORDERS = [
-    {
-        poNumber: 'PO-2026-0101',
-        poType: 'vendor',
-        rfqReference: 'RFQ-2026-0038',
-        vendorId: 'VND-SAN-002',
-        vendorName: 'San Miguel Pure Foods Company Inc.',
-        vendorTradeName: 'San Miguel Foods',
-        vendorContactPerson: 'Patricia Lim',
-        vendorPhone: '+63 917 882 1044',
-        vendorEmail: 'orders.foodservice@sanmiguel.com.ph',
-        vendorAddress: '40 San Miguel Ave, Mandaluyong City',
-        orderDate: '2026-09-25',
-        expectedDelivery: '2026-10-02',
-        deliveryLocation: 'Central Commissary - Receiving Dock A',
-        paymentStatus: 'Unpaid / Credit',
-        paymentMethod: 'Trade Credit (Net 30/15)',
-        amountPaid: 0.00,
-        balanceDue: 34600.00,
-        paymentReference: '',
-        paymentDate: '',
-        fundSource: 'Main Commissary Checking Acct',
-        paymentRemarks: 'Trade invoice terms net 30 days.',
-        approvalNotes: 'Approved as lowest compliant bidder for Q4 meat supply.',
-        approvedBy: 'Procurement Director',
-        status: 'Approved / Issued',
-        items: [
-            { sku: 'RAW-308', name: 'US Choice Ribeye Beef Primal', specs: 'Grain-Fed Chilled Steer Cut', category: 'Raw Ingredients', unit: 'Kg', quantity: 25.0, unitPrice: 840.00 },
-            { sku: 'RAW-309', name: 'Pork Belly Skin-On Slab', specs: 'Fresh Local Triple-A Liempo Cut', category: 'Raw Ingredients', unit: 'Kg', quantity: 40.0, unitPrice: 340.00 }
-        ]
-    },
-    {
-        poNumber: 'PO-2026-0102',
-        poType: 'wet_market',
-        rfqReference: 'None (Direct Market Purchase)',
-        vendorId: 'WET-MKT-001',
-        vendorName: 'Balintawak Wet Market - Stall #14 (Aling Nena Meats)',
-        vendorTradeName: 'Aling Nena Wet Market Meats',
-        vendorContactPerson: 'Elena Bautista (Stall Owner)',
-        vendorPhone: '+63 922 411 9044',
-        vendorEmail: '',
-        vendorAddress: 'Balintawak Public Market, EDSA, Quezon City',
-        orderDate: '2026-09-28',
-        expectedDelivery: '2026-09-28',
-        deliveryLocation: 'Branch 1 - Makati Flagship',
-        paymentStatus: 'Paid in Full / Cash Out',
-        paymentMethod: 'Cash / Petty Cash',
-        amountPaid: 8500.00,
-        balanceDue: 0.00,
-        paymentReference: 'Cash Slip #4102',
-        paymentDate: '2026-09-28',
-        fundSource: 'Branch Petty Cash Fund',
-        paymentRemarks: 'Immediate cash payment at Balintawak market run for urgent weekend catering beef.',
-        approvalNotes: 'Emergency market purchase approved by Head Chef.',
-        approvedBy: 'Executive Chef Marco',
-        status: 'Fully Received',
-        items: [
-            { sku: 'WET-BEEF', name: 'Fresh Beef Brisket Slab', specs: 'Wet Market Fresh local Batangas beef cut', category: 'Raw Ingredients', unit: 'Kg', quantity: 20.0, unitPrice: 380.00 },
-            { sku: 'WET-BONE', name: 'Beef Marrow Bones', specs: 'Fresh soup bone knuckles', category: 'Raw Ingredients', unit: 'Kg', quantity: 10.0, unitPrice: 90.00 }
-        ]
-    },
-    {
-        poNumber: 'PO-2026-0103',
-        poType: 'vendor',
-        rfqReference: 'RFQ-2026-0040',
-        vendorId: 'VND-ECO-004',
-        vendorName: 'EcoPack Solutions Philippines Corp.',
-        vendorTradeName: 'EcoPack Packaging',
-        vendorContactPerson: 'Grace Villanueva',
-        vendorPhone: '+63 920 918 2234',
-        vendorEmail: 'sales@ecopack.ph',
-        vendorAddress: '14 Industrial Ave, Valenzuela City',
-        orderDate: '2026-09-29',
-        expectedDelivery: '2026-10-04',
-        deliveryLocation: 'Central Warehouse - Dry Storage',
-        paymentStatus: 'Paid in Full / Cash Out',
-        paymentMethod: 'Bank Transfer / Electronic',
-        amountPaid: 17200.00,
-        balanceDue: 0.00,
-        paymentReference: 'InstaPay Ref 99041285',
-        paymentDate: '2026-09-29',
-        fundSource: 'Main Commissary Checking Acct',
-        paymentRemarks: 'Advance bank transfer paid per terms.',
-        approvalNotes: 'Approved for quarterly takeout cup inventory.',
-        approvedBy: 'Procurement Specialist',
-        status: 'Approved / Issued',
-        items: [
-            { sku: 'PKG-501', name: 'Hot Coffee Paper Cups 12oz', specs: 'Double-Wall Insulated Kraft Paper', category: 'Packaging', unit: 'Pc', quantity: 2000.0, unitPrice: 4.50 },
-            { sku: 'PKG-502', name: 'Kraft Takeout Food Boxes', specs: 'Greaseproof Food Grade Hinged Clamshell', category: 'Packaging', unit: 'Pc', quantity: 1000.0, unitPrice: 8.20 }
-        ]
-    },
-    {
-        poNumber: 'PO-2026-0104',
-        poType: 'wet_market',
-        rfqReference: 'None (Direct Market Purchase)',
-        vendorId: 'WET-MKT-002',
-        vendorName: "Farmer's Market Cubao - Seafood Section Stall 8",
-        vendorTradeName: "Farmer's Market Seafood",
-        vendorContactPerson: 'Mang Rogelio',
-        vendorPhone: '+63 919 443 1290',
-        vendorEmail: '',
-        vendorAddress: "Farmer's Market, Araneta City, Cubao, Quezon City",
-        orderDate: '2026-09-30',
-        expectedDelivery: '2026-09-30',
-        deliveryLocation: 'Branch 2 - BGC Bistro',
-        paymentStatus: 'Paid in Full / Cash Out',
-        paymentMethod: 'GCash / Maya',
-        amountPaid: 12400.00,
-        balanceDue: 0.00,
-        paymentReference: 'GCash Ref 882019451',
-        paymentDate: '2026-09-30',
-        fundSource: 'Purchaser Cash Advance',
-        paymentRemarks: 'Morning market run for fresh tiger prawns and lapu-lapu.',
-        approvalNotes: 'Direct payment via purchaser GCash advance.',
-        approvedBy: 'Branch Manager',
-        status: 'Fully Received',
-        items: [
-            { sku: 'WET-SEAFOOD-1', name: 'Live Black Tiger Prawns', specs: '20-25 count/kg fresh seafood catch', category: 'Raw Ingredients', unit: 'Kg', quantity: 12.0, unitPrice: 650.00 },
-            { sku: 'WET-SEAFOOD-2', name: 'Fresh White Squid Whole', specs: 'Medium fresh local calamares squid', category: 'Raw Ingredients', unit: 'Kg', quantity: 10.0, unitPrice: 460.00 }
-        ]
-    }
-];
+// No static demo POs — hydrated strictly from database
+const SEEDED_PURCHASE_ORDERS = [];
 
 // Master Application Store for PO
 window.PoStore = {
@@ -348,23 +215,11 @@ function initPoStore() {
             }
         } catch (e) {}
 
-        window.PoStore.purchaseOrders = [...localUnsynced, ...mappedServerPos];
-        localStorage.setItem('rms_purchase_orders', JSON.stringify(window.PoStore.purchaseOrders));
+        window.PoStore.purchaseOrders = mappedServerPos;
+        localStorage.removeItem('rms_purchase_orders');
     } else {
-        const storedPos = localStorage.getItem('rms_purchase_orders');
-        if (storedPos) {
-            try {
-                const parsed = JSON.parse(storedPos);
-                window.PoStore.purchaseOrders = Array.isArray(parsed)
-                    ? parsed.filter(p => p && !deletedPoSet.has(p.poNumber))
-                    : [];
-            } catch (e) {
-                window.PoStore.purchaseOrders = JSON.parse(JSON.stringify(SEEDED_PURCHASE_ORDERS)).filter(p => !deletedPoSet.has(p.poNumber));
-            }
-        } else {
-            window.PoStore.purchaseOrders = JSON.parse(JSON.stringify(SEEDED_PURCHASE_ORDERS)).filter(p => !deletedPoSet.has(p.poNumber));
-            localStorage.setItem('rms_purchase_orders', JSON.stringify(window.PoStore.purchaseOrders));
-        }
+        window.PoStore.purchaseOrders = [];
+        localStorage.removeItem('rms_purchase_orders');
     }
 
     // 2. Automatically sync any newly approved / awarded RFQs into PO list
@@ -374,7 +229,7 @@ function initPoStore() {
         console.warn('syncApprovedRfqsToPoDirectory call error:', e);
     }
 
-    // 3. Load Vendors
+    // 3. Load Vendors (server-authoritative)
     if (Array.isArray(serverVendors) && serverVendors.length > 0) {
         window.PoStore.vendors = serverVendors.map(v => ({
             id: v.vendor_code || ('VEN-' + v.id),
@@ -390,14 +245,7 @@ function initPoStore() {
             paymentTerms: v.payment_terms || 'Net 30 Days'
         }));
     } else {
-        const storedVendors = localStorage.getItem('rms_vendor_database_v6');
-        if (storedVendors) {
-            try {
-                window.PoStore.vendors = JSON.parse(storedVendors);
-            } catch (e) {
-                window.PoStore.vendors = [];
-            }
-        }
+        window.PoStore.vendors = [];
     }
 
     // 3b. Load Accounting AP Vendor Credits & Synced PO Payments + Bank/Tax Config
@@ -421,7 +269,7 @@ function initPoStore() {
         saveStoredPayments([...existingStored, ...serverApPayments]);
     }
 
-    // 4. Load Item Master
+    // 4. Load Item Master (server-authoritative)
     if (Array.isArray(serverItems) && serverItems.length > 0) {
         window.PoStore.itemMaster = serverItems.map(p => ({
             sku: p.sku || 'SKU-' + p.id,
@@ -432,28 +280,7 @@ function initPoStore() {
             category: p.category_name || 'Raw Ingredients'
         }));
     } else {
-        const storedProducts = localStorage.getItem('rms_inventory_products');
-        if (storedProducts) {
-            try {
-                const parsed = JSON.parse(storedProducts);
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                    window.PoStore.itemMaster = parsed.map(p => ({
-                        sku: p.sku || 'SKU-' + p.id,
-                        name: p.product || p.name || 'Unnamed Product',
-                        specs: p.description || p.specs || '',
-                        unit: p.uom || 'Unit',
-                        defaultCost: parseFloat(p.cost_price || p.cost || 0),
-                        category: p.category || 'Raw Ingredients'
-                    }));
-                } else {
-                    window.PoStore.itemMaster = PO_ITEM_MASTER;
-                }
-            } catch (e) {
-                window.PoStore.itemMaster = PO_ITEM_MASTER;
-            }
-        } else {
-            window.PoStore.itemMaster = PO_ITEM_MASTER;
-        }
+        window.PoStore.itemMaster = [];
     }
 
     // Next PO Number
@@ -590,9 +417,13 @@ function togglePoVendorCombobox(event) {
     if (isActive) {
         dropdown.classList.remove('is-active');
         trigger.classList.remove('is-active');
+        if (window.RmsTopLayer) window.RmsTopLayer.detach(dropdown);
     } else {
         dropdown.classList.add('is-active');
         trigger.classList.add('is-active');
+        if (window.RmsTopLayer) {
+            window.RmsTopLayer.attach(dropdown, trigger, { align: 'left', minWidth: trigger.offsetWidth || 280, maxWidth: Math.max(420, trigger.offsetWidth || 420), maxHeight: 300, gap: 4 });
+        }
         const input = document.getElementById('poVendorSearchInput');
         if (input) {
             input.value = '';
@@ -617,7 +448,10 @@ function selectPoVendorFromCombo(vendorId) {
 
     const dropdown = document.getElementById('poVendorComboDropdown');
     const trigger = document.getElementById('poVendorComboTrigger');
-    if (dropdown) dropdown.classList.remove('is-active');
+    if (dropdown) {
+        dropdown.classList.remove('is-active');
+        if (window.RmsTopLayer) window.RmsTopLayer.detach(dropdown);
+    }
     if (trigger) trigger.classList.remove('is-active');
 }
 
@@ -6186,8 +6020,11 @@ window.addEventListener('click', (e) => {
     const combobox = document.getElementById('poVendorCombobox');
     const dropdown = document.getElementById('poVendorComboDropdown');
     const trigger = document.getElementById('poVendorComboTrigger');
-    if (combobox && !combobox.contains(e.target)) {
-        if (dropdown) dropdown.classList.remove('is-active');
+    if (combobox && !combobox.contains(e.target) && (!dropdown || !dropdown.contains(e.target))) {
+        if (dropdown) {
+            dropdown.classList.remove('is-active');
+            if (window.RmsTopLayer) window.RmsTopLayer.detach(dropdown);
+        }
         if (trigger) trigger.classList.remove('is-active');
     }
 });

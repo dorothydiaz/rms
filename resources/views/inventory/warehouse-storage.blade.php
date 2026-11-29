@@ -12,9 +12,15 @@
         initialWarehouses: @json($initialWarehouses ?? []),
         initialStorageAreas: @json($initialStorageAreas ?? []),
         initialBoundaryAreas: @json($initialBoundaryAreas ?? []),
+        branches: @json($branches ?? []),
+        activeBranchId: @json($activeBranchId ?? null),
         csrfToken: @json(csrf_token()),
         routes: {
             warehousesApi: @json(route('inventory.api.warehouses')),
+            saveWarehouse: @json(route('inventory.api.warehouses.save')),
+            deleteWarehouse: @json(route('inventory.api.warehouses.delete', ['id' => '__ID__'])),
+            saveArea: @json(route('inventory.api.warehouses.areas.save')),
+            deleteArea: @json(route('inventory.api.warehouses.areas.delete', ['id' => '__ID__'])),
             movementFlowsPage: @json(route('inventory.movement-flows')),
             stocksOverviewPage: @json(route('inventory.stocks-overview')),
         }
@@ -130,13 +136,13 @@
                 <div class="wh-tree-header">
                     <div class="wh-tree-wh-identity">
                         <div class="wh-tree-wh-top">
-                            <span class="wh-code-badge large" id="selectedWhCodeBadge">WH-MAIN</span>
-                            <h2 class="wh-tree-wh-name" id="selectedWhNameTitle">Central Commissary & Dry Warehouse</h2>
+                            <span class="wh-code-badge large" id="selectedWhCodeBadge">—</span>
+                            <h2 class="wh-tree-wh-name" id="selectedWhNameTitle">Select a warehouse</h2>
                             <span class="wh-status-pill active" id="selectedWhStatusBadge">Active</span>
                         </div>
                         <div class="wh-tree-wh-address" id="selectedWhAddressText">
                             <i class="ph ph-map-pin"></i>
-                            <span>Bldg 4 Industrial Logistics Park, Pasig Blvd, Metro Manila</span>
+                            <span>—</span>
                         </div>
                     </div>
 
@@ -284,12 +290,22 @@
                                 <input type="text" id="whFormName" class="wh-input" placeholder="e.g. South Commissary &amp; Distribution Hub" oninput="updateWhPageLivePreview()">
                             </div>
                             <div class="wh-field">
-                                <label class="wh-label" for="whFormCode">Short Code * <span class="wh-hint">(e.g. WH-MAIN)</span></label>
+                                <label class="wh-label" for="whFormCode">Short Code * <span class="wh-hint">(e.g. WH-01)</span></label>
                                 <input type="text" id="whFormCode" class="wh-input mono" placeholder="e.g. WH-SOUTH" oninput="this.value = this.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); updateWhPageLivePreview();">
                             </div>
-                            <div class="wh-field full">
+                            <div class="wh-field">
+                                <label class="wh-label" for="whFormBranchId">Linked Branch *</label>
+                                <select id="whFormBranchId" class="wh-input">
+                                    @foreach($branches ?? [] as $br)
+                                        <option value="{{ $br->branch_id }}" {{ (int) ($activeBranchId ?? 0) === (int) $br->branch_id ? 'selected' : '' }}>
+                                            {{ $br->branch_code }} — {{ $br->branch_name }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="wh-field">
                                 <label class="wh-label" for="whFormAddress">Physical Building Address *</label>
-                                <input type="text" id="whFormAddress" class="wh-input" placeholder="e.g. Lot 12 Industrial Ave, Carmona, Cavite">
+                                <input type="text" id="whFormAddress" class="wh-input" placeholder="e.g. Building / Street / City">
                             </div>
                             <div class="wh-field">
                                 <label class="wh-label" for="whFormManager">Facility Manager / Supervisor</label>

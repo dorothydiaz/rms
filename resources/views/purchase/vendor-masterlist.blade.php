@@ -9,10 +9,14 @@
 @push('blade-data')
 <script>
     window.VendorMasterlistConfig = Object.freeze({
+        csrfToken: @json(csrf_token()),
         routes: {
             purchaseOrders: @json(route('purchase.purchase-orders')),
             rfq: @json(route('purchase.request-quotations')),
             productCategories: @json(route('inventory.product-categories')),
+            listVendors: @json(route('purchase.api.vendors.index')),
+            saveVendor: @json(route('purchase.api.vendors.save')),
+            deleteVendorBase: @json(url('/purchase/api/vendors')),
         },
         data: {
             initialVendors: @json($initialVendors ?? []),
@@ -195,15 +199,15 @@
                     <div class="vendor-banner-contact-strip">
                         <a href="#" id="bannerVendorPhoneLink" class="vendor-contact-link-pill" onclick="handleQuickPhoneCall(event)" title="Call Primary Representative">
                             <i class="ph ph-phone-call"></i>
-                            <span id="bannerVendorPhone">+63 917 123 4567</span>
+                            <span id="bannerVendorPhone">—</span>
                         </a>
                         <a href="#" id="bannerVendorEmailLink" class="vendor-contact-link-pill" onclick="handleQuickEmail(event)" title="Send Email / Inquiry">
                             <i class="ph ph-envelope-simple"></i>
-                            <span id="bannerVendorEmail">maria@magnolia.ph</span>
+                            <span id="bannerVendorEmail">—</span>
                         </a>
                         <span class="vendor-contact-link-pill static">
                             <i class="ph ph-map-pin"></i>
-                            <span id="bannerVendorLocation">Pasig City, Philippines</span>
+                            <span id="bannerVendorLocation">—</span>
                         </span>
                     </div>
                 </div>
@@ -214,28 +218,28 @@
                 <div class="vendor-kpi-card">
                     <div class="vendor-kpi-icon-box"><i class="ph ph-clock"></i></div>
                     <div>
-                        <span class="vendor-kpi-val" id="bannerLeadTime">2 Days</span>
+                        <span class="vendor-kpi-val" id="bannerLeadTime">—</span>
                         <span class="vendor-kpi-lbl">Lead Time</span>
                     </div>
                 </div>
                 <div class="vendor-kpi-card">
                     <div class="vendor-kpi-icon-box" style="color: var(--vendor-primary);"><i class="ph ph-credit-card"></i></div>
                     <div>
-                        <span class="vendor-kpi-val" id="bannerPaymentTerms" style="color: var(--vendor-primary);">Net 30 Days</span>
+                        <span class="vendor-kpi-val" id="bannerPaymentTerms" style="color: var(--vendor-primary);">—</span>
                         <span class="vendor-kpi-lbl">Payment Terms</span>
                     </div>
                 </div>
                 <div class="vendor-kpi-card">
                     <div class="vendor-kpi-icon-box" style="color: var(--vendor-success);"><i class="ph ph-barcode"></i></div>
                     <div>
-                        <span class="vendor-kpi-val" id="bannerCatalogCount" style="color: var(--vendor-success);">4 SKUs</span>
+                        <span class="vendor-kpi-val" id="bannerCatalogCount" style="color: var(--vendor-success);">0 SKUs</span>
                         <span class="vendor-kpi-lbl">Catalog SKUs</span>
                     </div>
                 </div>
                 <div class="vendor-kpi-card">
                     <div class="vendor-kpi-icon-box" style="color: #8b5cf6;"><i class="ph ph-shield-check"></i></div>
                     <div>
-                        <span class="vendor-kpi-val" id="bannerCreditLimit" style="color: #8b5cf6;">₱ 100k</span>
+                        <span class="vendor-kpi-val" id="bannerCreditLimit" style="color: #8b5cf6;">₱ 0</span>
                         <span class="vendor-kpi-lbl">Credit Limit</span>
                     </div>
                 </div>
@@ -271,7 +275,7 @@
             <button type="button" class="vendor-tab-btn" data-tab="tab-catalog" onclick="switchVendorTab('tab-catalog')">
                 <i class="ph ph-barcode"></i>
                 <span>Tab 3: Vendor Catalog & Price List (Item Master Link)</span>
-                <span class="vendor-tab-count" id="tabCatalogCount">4</span>
+                <span class="vendor-tab-count" id="tabCatalogCount">0</span>
             </button>
         </nav>
 
@@ -1043,13 +1047,13 @@
                     <div class="vendor-form-group">
                         <label>PO Reference Number</label>
                         <div style="padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-weight: 800; color: var(--vendor-primary-dark); font-size: 0.88rem;" id="poRefDisplay">
-                            PO-2026-0000
+                            —
                         </div>
                     </div>
                     <div class="vendor-form-group">
                         <label>Supplier Code & Terms</label>
                         <div style="padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 0.82rem; color: var(--vendor-text-medium);">
-                            <span id="poVendorCodeDisplay" style="font-weight: 700;">VND-001</span> • <span id="poPaymentTermsDisplay">Net 30 Days</span>
+                            <span id="poVendorCodeDisplay" style="font-weight: 700;">—</span> • <span id="poPaymentTermsDisplay">—</span>
                         </div>
                     </div>
                     <div class="vendor-form-group">
@@ -1068,8 +1072,8 @@
                         </select>
                     </div>
                     <div class="vendor-form-group">
-                        <label>Receiving Dock / Commissary Location</label>
-                        <input type="text" class="vendor-form-input" value="Main Commissary Central Receiving Dock (Bay 2)" readonly style="background: #f8fafc;">
+                        <label>Receiving Dock / Warehouse Location</label>
+                        <input type="text" class="vendor-form-input" value="Default Branch Warehouse Receiving Dock" readonly style="background: #f8fafc;">
                     </div>
                 </div>
 
@@ -1106,8 +1110,8 @@
                         <div class="po-total-display" id="poTotalAmountDisplay">₱ 0.00</div>
                     </div>
                     <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem; text-align: right;">
-                        <div id="poMovComplianceBadge"><span style="color:var(--vendor-text-muted);">Minimum Order Value: ₱ 5,000.00</span></div>
-                        <div id="poFreeDeliveryBadge"><span style="color:var(--vendor-text-muted);">Free Shipping Threshold: ₱ 8,000.00</span></div>
+                        <div id="poMovComplianceBadge"><span style="color:var(--vendor-text-muted);">Minimum Order Value: ₱ 0.00</span></div>
+                        <div id="poFreeDeliveryBadge"><span style="color:var(--vendor-text-muted);">Free Shipping Threshold: ₱ 0.00</span></div>
                     </div>
                 </div>
 

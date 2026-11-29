@@ -11,6 +11,9 @@ class InventoryCategory extends Model
 
     protected $fillable = [
         'name',
+        'parent_name',
+        'level',
+        'icon',
         'slug',
         'code',
         'description',
@@ -19,6 +22,7 @@ class InventoryCategory extends Model
     ];
 
     protected $casts = [
+        'level' => 'integer',
         'is_active' => 'boolean',
     ];
 

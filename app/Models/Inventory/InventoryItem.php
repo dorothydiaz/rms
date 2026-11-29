@@ -22,6 +22,7 @@ class InventoryItem extends Model
         'min_stock',
         'max_stock',
         'storage_location',
+        'metadata',
         'is_active',
     ];
 
@@ -31,6 +32,7 @@ class InventoryItem extends Model
         'current_stock' => 'decimal:2',
         'min_stock' => 'decimal:2',
         'max_stock' => 'decimal:2',
+        'metadata' => 'array',
         'is_active' => 'boolean',
     ];
 

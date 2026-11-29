@@ -1,994 +1,1060 @@
-(function() {
+(function () {
     'use strict';
 
     // =========================================================================
-    // STATE STORE & ITEM MASTER SYNCHRONIZATION
+    // 1. STATE STORE & CATALOG INDEXING O(1)
     // =========================================================================
-    const DEFAULT_CATEGORIES = [
-        'Beverages', 'Main Course', 'Pastries & Desserts', 'Raw Ingredients',
-        'Appetizers & Starters', 'Side Dishes', 'Packaging & Disposables', 'Syrups & Flavors'
-    ];
+    const cfg = window.RecipeManagementConfig || {};
+    const cfgRoutes = cfg.routes || {};
+    const cfgData = cfg.data || {};
 
-    const INITIAL_BOMS = [
-        {
-            productId: 1, // Signature Spanish Latte
-            yield: 1,
-            ingredients: [
-                { rawSku: 'RAW-COFFEE-01', name: 'Espresso Roast Beans', qty: 18, unit: 'g', unitCost: 1.20 },
-                { rawSku: 'RAW-MILK-COND', name: 'Sweetened Condensed Milk', qty: 30, unit: 'ml', unitCost: 0.45 },
-                { rawSku: 'RAW-MILK-FRESH', name: 'Barista Whole Fresh Milk', qty: 220, unit: 'ml', unitCost: 0.12 },
-                { rawSku: 'PKG-501', name: 'Hot Cup 16oz & Lid', qty: 1, unit: 'pc', unitCost: 3.50 }
-            ]
-        },
-        {
-            productId: 2, // Iced Americano Grande
-            yield: 1,
-            ingredients: [
-                { rawSku: 'RAW-COFFEE-01', name: 'Espresso Roast Beans', qty: 20, unit: 'g', unitCost: 1.20 },
-                { rawSku: 'RAW-WATER-ICE', name: 'Purified Water & Ice', qty: 350, unit: 'ml', unitCost: 0.01 },
-                { rawSku: 'PKG-501', name: 'Clear Cold Cup 20oz & Straw', qty: 1, unit: 'pc', unitCost: 4.20 }
-            ]
-        },
-        {
-            productId: 4, // Truffle Mushroom Pasta
-            yield: 1,
-            ingredients: [
-                { rawSku: 'RAW-PASTA-FETT', name: 'Fettuccine Dried Pasta', qty: 120, unit: 'g', unitCost: 0.25 },
-                { rawSku: 'RAW-MUSH-SHIIT', name: 'Shiitake & Cremini Blend', qty: 80, unit: 'g', unitCost: 0.55 },
-                { rawSku: 'RAW-TRUFF-OIL', name: 'White Truffle Infused Cream', qty: 60, unit: 'ml', unitCost: 0.85 },
-                { rawSku: 'RAW-CHEESE-PARM', name: 'Parmigiano Reggiano', qty: 25, unit: 'g', unitCost: 1.10 }
-            ]
-        }
-    ];
+    const initialProducts = Array.isArray(cfgData.products) ? cfgData.products : [];
+    const initialBoms = Array.isArray(cfgData.initialBoms) ? cfgData.initialBoms : [];
+    const initialCategories = Array.isArray(cfgData.categories) ? cfgData.categories : [];
 
-    const CATEGORY_PALETTES = {
-        purple: { label: 'Purple / Violet', bg: '#faf5ff', text: '#7e22ce', border: '#e9d5ff', dot: '#a855f7' },
-        amber: { label: 'Amber / Gold', bg: '#fffbeb', text: '#b45309', border: '#fde68a', dot: '#f59e0b' },
-        rose: { label: 'Rose / Pink', bg: '#fdf2f8', text: '#be185d', border: '#fbcfe8', dot: '#ec4899' },
-        emerald: { label: 'Emerald / Green', bg: '#f0fdf4', text: '#15803d', border: '#bbf7d0', dot: '#10b981' },
-        blue: { label: 'Ocean / Blue', bg: '#eff6ff', text: '#1d4ed8', border: '#bfdbfe', dot: '#3b82f6' },
-        orange: { label: 'Tangerine / Orange', bg: '#fff7ed', text: '#c2410c', border: '#fed7aa', dot: '#f97316' },
-        teal: { label: 'Teal / Cyan', bg: '#f0fdfa', text: '#0f766e', border: '#99f6e4', dot: '#14b8a6' },
-        indigo: { label: 'Indigo / Navy', bg: '#eef2ff', text: '#4338ca', border: '#c7d2fe', dot: '#6366f1' },
-        slate: { label: 'Slate / Neutral', bg: '#f8fafc', text: '#475569', border: '#cbd5e1', dot: '#64748b' }
-    };
+    const productById = new Map();
+    initialProducts.forEach(p => productById.set(Number(p.id), p));
 
-    const DEFAULT_CATEGORY_META = {
-        'Beverages': { icon: 'ph-coffee', color: 'purple' },
-        'Main Course': { icon: 'ph-fork-knife', color: 'amber' },
-        'Pastries & Desserts': { icon: 'ph-cookie', color: 'rose' },
-        'Raw Ingredients': { icon: 'ph-plant', color: 'emerald' },
-        'Packaging & Disposables': { icon: 'ph-box', color: 'blue' },
-        'Syrups & Flavors': { icon: 'ph-drop', color: 'orange' },
-        'Uncategorized': { icon: 'ph-tag', color: 'slate' }
-    };
+    const derivedCatNames = new Set();
+    initialCategories.forEach(c => { if (c && c.name) derivedCatNames.add(String(c.name)); });
+    initialProducts.forEach(p => { if (p && p.category) derivedCatNames.add(String(p.category)); });
+    initialBoms.forEach(b => { if (b && b.category) derivedCatNames.add(String(b.category)); });
 
-    function getCategoryMeta(cat) {
-        if (window.AppStore && window.AppStore.categoryMeta && window.AppStore.categoryMeta[cat]) {
-            return window.AppStore.categoryMeta[cat];
-        }
-        if (DEFAULT_CATEGORY_META[cat]) {
-            return DEFAULT_CATEGORY_META[cat];
-        }
-        return { icon: 'ph-tag', color: 'purple' };
-    }
-
-    function getCategoryPalette(colorKey) {
-        return CATEGORY_PALETTES[colorKey] || CATEGORY_PALETTES.purple;
-    }
-
-    window.AppStore = {
-        categories: JSON.parse(localStorage.getItem('rms_product_categories')) || DEFAULT_CATEGORIES,
-        categoryMeta: Object.assign({}, DEFAULT_CATEGORY_META, JSON.parse(localStorage.getItem('rms_category_meta')) || {}),
-        products: JSON.parse(localStorage.getItem('rms_inventory_products')) || [],
-        boms: JSON.parse(localStorage.getItem('rms_boms')) || INITIAL_BOMS,
+    window.BomStore = {
+        products: initialProducts,
+        productById,
+        boms: initialBoms,
+        categories: Array.from(derivedCatNames).sort((a, b) => a.localeCompare(b)),
         searchQuery: '',
         categoryFilter: 'ALL',
-        expandedProductIds: new Set([1]) // First expanded by default
+        statusFilter: 'ALL',
+        expandedBomIds: new Set(),
+        activeWorkspace: 'directory',
+        editingBomId: null,
+        hasAnyUomWarning: false,
     };
 
-    // If products array is empty, fetch fallback from Item Master seed
-    if (!window.AppStore.products || window.AppStore.products.length === 0) {
-        window.AppStore.products = [
-            { id: 1, sku: 'BEV-001', name: 'Signature Spanish Latte', category: 'Beverages', unit: 'Cup', packSize: '16 oz', costPrice: 45.00, sellingPrice: 150.00, hasBom: true, canBeSold: true, canBePurchased: false },
-            { id: 2, sku: 'BEV-002', name: 'Iced Americano Grande', category: 'Beverages', unit: 'Cup', packSize: '20 oz', costPrice: 28.00, sellingPrice: 120.00, hasBom: true, canBeSold: true, canBePurchased: false },
-            { id: 3, sku: 'BEV-003', name: 'Matcha Green Tea Fusion', category: 'Beverages', unit: 'Cup', packSize: '16 oz', costPrice: 52.00, sellingPrice: 175.00, hasBom: false, canBeSold: true, canBePurchased: false },
-            { id: 4, sku: 'MNC-101', name: 'Truffle Mushroom Pasta', category: 'Main Course', unit: 'Plate', packSize: '320g', costPrice: 115.00, sellingPrice: 380.00, hasBom: true, canBeSold: true, canBePurchased: false },
-            { id: 10, sku: 'RAW-COFFEE-01', name: 'Espresso Roast Beans (1kg)', category: 'Raw Ingredients', unit: 'Kg', packSize: '1000g', costPrice: 650.00, sellingPrice: 0.00, hasBom: false, canBeSold: false, canBePurchased: true },
-            { id: 11, sku: 'PKG-501', name: 'Kraft Takeout Box (Medium)', category: 'Packaging & Disposables', unit: 'Piece', packSize: 'Pack of 50', costPrice: 8.50, sellingPrice: 15.00, hasBom: false, canBeSold: false, canBePurchased: true }
-        ];
-        localStorage.setItem('rms_inventory_products', JSON.stringify(window.AppStore.products));
-    }
+    // Active Floating Picker Target State
+    let pickerState = {
+        target: null, // 'primary' | 'ingredient' | 'output'
+        rowId: null,
+        triggerEl: null,
+        focusedIndex: -1,
+    };
 
-    // Save initial BOMs if not set
-    if (!localStorage.getItem('rms_boms')) {
-        localStorage.setItem('rms_boms', JSON.stringify(window.AppStore.boms));
-    }
+    // Cached DOM References
+    const dom = {
+        workspaceDir: document.getElementById('bomWorkspaceDirectory'),
+        workspaceCfg: document.getElementById('bomWorkspaceConfigure'),
+        tabBtnDir: document.getElementById('btnBomTabDirectory'),
+        tabBtnCfg: document.getElementById('btnBomTabConfigure'),
+        tabDirCount: document.getElementById('bomTabDirectoryCount'),
+        tabCfgLabel: document.getElementById('bomTabConfigureLabel'),
+        tabCfgBadge: document.getElementById('bomTabConfigureModeBadge'),
+        tbody: document.getElementById('bomMasterTbody'),
+        searchInput: document.getElementById('bomSearchInput'),
+        categoryFilter: document.getElementById('bomCategoryFilter'),
+        statusFilter: document.getElementById('bomStatusFilter'),
+        countPill: document.getElementById('bomDirectoryCountPill'),
+        editingId: document.getElementById('bomEditingId'),
+        primaryItemId: document.getElementById('bomPrimaryItemId'),
+        primaryItemTrigger: document.getElementById('bomPrimaryItemTrigger'),
+        primaryItemLabel: document.getElementById('bomPrimaryItemLabel'),
+        primarySummaryChip: document.getElementById('bomPrimarySummaryChip'),
+        batchYield: document.getElementById('bomBatchYield'),
+        yieldUom: document.getElementById('bomYieldUom'),
+        yieldUomWarn: document.getElementById('bomYieldUomWarn'),
+        laborCost: document.getElementById('bomLaborCost'),
+        overheadCost: document.getElementById('bomOverheadCost'),
+        sellingPrice: document.getElementById('bomSellingPrice'),
+        prepMinutes: document.getElementById('bomPrepMinutes'),
+        shelfLifeDays: document.getElementById('bomShelfLifeDays'),
+        explodeOnSale: document.getElementById('bomExplodeOnSale'),
+        instructions: document.getElementById('bomInstructions'),
+        ingredientContainer: document.getElementById('bomIngredientRowsContainer'),
+        outputContainer: document.getElementById('bomOutputRowsContainer'),
+        configTitle: document.getElementById('configBomTitle'),
+        configSub: document.getElementById('configBomSubtitle'),
+        btnCloneBom: document.getElementById('btnCloneBomAction'),
+        btnSaveBom: document.getElementById('btnSaveBom'),
+        btnSaveBomText: document.getElementById('btnSaveBomText'),
+        footerStatusText: document.getElementById('bomFooterStatusText'),
+        pickerDropdown: document.getElementById('bomItemPickerDropdown'),
+        pickerSearch: document.getElementById('bomItemPickerSearch'),
+        pickerList: document.getElementById('bomItemPickerList'),
+        toastContainer: document.getElementById('bomToastContainer'),
+    };
 
-    // Auto-sync: Guarantee any product in Item Master with hasBom === true is registered into BOM catalog
-    let bomsModified = false;
-    window.AppStore.products.forEach(p => {
-        if (p.hasBom) {
-            const hasBomEntry = window.AppStore.boms.some(b => b.productId === p.id);
-            if (!hasBomEntry) {
-                window.AppStore.boms.push({
-                    productId: p.id,
-                    yield: 1,
-                    ingredients: []
-                });
-                bomsModified = true;
-            }
-        }
-    });
-    if (bomsModified) {
-        localStorage.setItem('rms_boms', JSON.stringify(window.AppStore.boms));
-    }
-
-    // DOM Caches
-    const bomMasterTbody = document.getElementById('bomMasterTbody');
-    const bomSearchInput = document.getElementById('bomSearchInput');
-    const bomCategoryFilter = document.getElementById('bomCategoryFilter');
-    const bomDrawer = document.getElementById('bomDrawer');
-    const bomDrawerBackdrop = document.getElementById('bomDrawerBackdrop');
-    const bomToast = document.getElementById('bomToast');
-    const bomToastMsg = document.getElementById('bomToastMsg');
-
-    // Drawer inputs
-    const bomProductId = document.getElementById('bomProductId');
-    const selectExistingItem = document.getElementById('selectExistingItem');
-    const newProdSku = document.getElementById('newProdSku');
-    const newProdName = document.getElementById('newProdName');
-    const newProdCategory = document.getElementById('newProdCategory');
-    const newProdUom = document.getElementById('newProdUom');
-    const newProdPackSize = document.getElementById('newProdPackSize');
-    const bomSellingPrice = document.getElementById('bomSellingPrice');
-    const bomBatchYield = document.getElementById('bomBatchYield');
-    const bomIngredientRowsContainer = document.getElementById('bomIngredientRowsContainer');
-
-    // Drawer Mode: 'existing' vs 'new_product'
-    let currentDrawerMode = 'existing';
-
-    function showToast(msg) {
-        if (!bomToast) return;
-        bomToastMsg.textContent = msg;
-        bomToast.style.transform = 'translateY(0)';
-        bomToast.style.opacity = '1';
-        setTimeout(() => {
-            bomToast.style.transform = 'translateY(100px)';
-            bomToast.style.opacity = '0';
-        }, 3200);
+    // =========================================================================
+    // 2. FORMATTING, ESCAPING & NON-BLOCKING NOTIFICATIONS
+    // =========================================================================
+    function escapeHtml(val) {
+        if (val === null || val === undefined) return '';
+        return String(val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function formatPHP(amount) {
         const num = Number(amount);
-        if (isNaN(num)) return '₱0.00';
-        const isNeg = num < 0;
-        const formatted = Math.abs(num).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        return isNeg ? `-₱${formatted}` : `₱${formatted}`;
-    }
-
-    // Calculate BOM recipe total cost
-    function calculateBomCost(bom) {
-        if (!bom || !bom.ingredients) return 0;
-        const total = bom.ingredients.reduce((acc, ing) => acc + (Number(ing.qty || 0) * Number(ing.unitCost || 0)), 0);
-        const yieldVal = Number(bom.yield) || 1;
-        return yieldVal > 0 ? (total / yieldVal) : total;
-    }
-
-    // Auto-seed baseline audit logs for existing products if not present
-    window.AppStore.products.forEach(p => {
-        if (!p.auditLogs || p.auditLogs.length === 0) {
-            p.createdAt = p.createdAt || 'Sep 15, 2026 • 09:30 AM';
-            p.createdBy = p.createdBy || 'Dorothy Diaz (System Admin)';
-            p.auditLogs = [
-                {
-                    id: 'LOG-INIT-' + p.id,
-                    formattedDate: p.createdAt,
-                    user: { name: 'Dorothy Diaz', email: 'dorothy@dorothydiaz.internal', role: 'System Administrator', avatar: 'DD' },
-                    actionType: 'CREATED',
-                    summary: `Initial catalog record created for "${p.name}"`,
-                    changes: [
-                        { field: 'SKU Code', oldValue: '—', newValue: p.sku },
-                        { field: 'Product Name', oldValue: '—', newValue: p.name },
-                        { field: 'Selling Price', oldValue: '—', newValue: formatPHP(p.sellingPrice) },
-                        { field: 'Cost Price', oldValue: '—', newValue: formatPHP(p.costPrice) },
-                        { field: 'Has BOM', oldValue: '—', newValue: p.hasBom ? 'Yes (Recipe Active)' : 'No' }
-                    ]
-                }
-            ];
-        }
-    });
-
-    function createAuditEntry(user, actionType, summary, changes = []) {
-        const now = new Date();
-        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-        const month = months[now.getMonth()];
-        const day = String(now.getDate()).padStart(2, '0');
-        const year = now.getFullYear();
-        let hours = now.getHours();
-        const minutes = String(now.getMinutes()).padStart(2, '0');
-        const ampm = hours >= 12 ? 'PM' : 'AM';
-        hours = hours % 12;
-        hours = hours ? hours : 12;
-        const formattedHours = String(hours).padStart(2, '0');
-        const formattedDate = `${month} ${day}, ${year} • ${formattedHours}:${minutes} ${ampm}`;
-
-        return {
-            id: 'LOG-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
-            timestamp: now.toISOString(),
-            formattedDate: formattedDate,
-            user: {
-                name: user?.name || 'John Abiguero',
-                email: user?.email || 'jabiguero@dorothydiaz.internal',
-                role: user?.role || 'Lead Inventory Admin',
-                avatar: (user?.name || 'JA').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()
-            },
-            actionType: actionType || 'UPDATED',
-            summary: summary || 'Recipe updated',
-            changes: changes || []
-        };
-    }
-
-    window.switchBomDrawerTab = function(tabId) {
-        document.querySelectorAll('.bom-drawer-tab-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+        if (Number.isNaN(num)) return '\u20B10.00';
+        const neg = num < 0;
+        const formatted = Math.abs(num).toLocaleString('en-PH', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
         });
-        document.querySelectorAll('.bom-tab-pane').forEach(pane => {
-            pane.style.display = (pane.id === 'pane-' + tabId) ? 'block' : 'none';
-        });
+        return (neg ? '-\u20B1' : '\u20B1') + formatted;
+    }
 
-        if (tabId === 'tab-bom-audit') {
-            const pId = Number(bomProductId.value || selectExistingItem.value);
-            const product = window.AppStore.products.find(p => p.id === pId);
-            const bom = window.AppStore.boms.find(b => b.productId === pId);
-            renderBomAuditLogs(product, bom);
+    function formatUnitCostPHP(amount) {
+        const num = Number(amount);
+        if (Number.isNaN(num) || num === 0) return '\u20B10.00';
+        const neg = num < 0;
+        const abs = Math.abs(num);
+        if (abs >= 1) {
+            return formatPHP(num);
         }
-    };
-
-    function renderBomAuditLogs(product, bom) {
-        const container = document.getElementById('bomAuditLogsContainer');
-        if (!container) return;
-
-        if (!product || currentDrawerMode === 'new_product') {
-            container.innerHTML = `
-                <div class="audit-overview-card" style="grid-template-columns: 1fr; text-align: center; padding: 28px 16px;">
-                    <div style="color: var(--bom-text-muted); display: flex; flex-direction: column; align-items: center; gap: 8px;">
-                        <i class="ph ph-sparkle" style="font-size: 2rem; color: var(--bom-primary);"></i>
-                        <h4 style="margin: 0; font-size: 0.95rem; font-weight: 700; color: var(--bom-text-strong);">New BOM Recipe Draft</h4>
-                        <p style="margin: 0; font-size: 0.8rem; max-width: 320px; line-height: 1.4;">
-                            Audit trail will automatically initialize with recipe creation timestamp and user identity upon saving.
-                        </p>
-                    </div>
-                </div>
-            `;
-            return;
+        let dec = abs.toFixed(4).replace(/0+$/, '');
+        const parts = dec.split('.');
+        if (parts[1].length < 2) {
+            dec = abs.toFixed(2);
         }
+        return (neg ? '-\u20B1' : '\u20B1') + dec;
+    }
 
-        const logs = product.auditLogs || [];
-        const createdAt = product.createdAt || 'Sep 15, 2026 • 09:30 AM';
-        const createdBy = product.createdBy || 'Dorothy Diaz (System Admin)';
-        const lastModified = logs.length > 0 ? logs[0].formattedDate : createdAt;
+    function formatQty(val) {
+        const num = Number(val);
+        if (Number.isNaN(num)) return '0';
+        if (Math.abs(num - Math.round(num)) < 0.0001) return String(Math.round(num));
+        return num.toFixed(4).replace(/\.?0+$/, '');
+    }
 
-        let overviewHtml = `
-            <div class="audit-overview-card">
-                <div class="audit-metric-box">
-                    <span class="audit-metric-label"><i class="ph ph-calendar-plus"></i> Creation Date</span>
-                    <span class="audit-metric-val" title="${createdAt}">${createdAt}</span>
-                </div>
-                <div class="audit-metric-box">
-                    <span class="audit-metric-label"><i class="ph ph-user-circle"></i> Registered By</span>
-                    <span class="audit-metric-val" title="${createdBy}">${createdBy}</span>
-                </div>
-                <div class="audit-metric-box">
-                    <span class="audit-metric-label"><i class="ph ph-clock-counter-clockwise"></i> Total Revisions</span>
-                    <span class="audit-metric-val">${logs.length} ${logs.length === 1 ? 'Entry' : 'Entries'}</span>
-                </div>
-                <div class="audit-metric-box">
-                    <span class="audit-metric-label"><i class="ph ph-arrows-clockwise"></i> Last Modified</span>
-                    <span class="audit-metric-val" title="${lastModified}">${lastModified}</span>
-                </div>
-            </div>
+    /**
+     * Show non-blocking soft toast ('success' | 'warning' | 'error')
+     */
+    function showBomToast(message, level = 'success') {
+        if (!dom.toastContainer) return;
+        const toast = document.createElement('div');
+        const cls = level === 'warning' ? 'is-warning' : (level === 'error' ? 'is-error' : 'is-success');
+        const icon = level === 'warning'
+            ? 'ph-warning'
+            : (level === 'error' ? 'ph-x-circle' : 'ph-check-circle');
+        toast.className = `bom-toast ${cls}`;
+        toast.innerHTML = `
+            <i class="ph ${icon}" style="font-size: 16px; flex-shrink: 0; margin-top: 1px;" aria-hidden="true"></i>
+            <span>${escapeHtml(message)}</span>
         `;
+        dom.toastContainer.appendChild(toast);
 
-        if (logs.length === 0) {
-            container.innerHTML = overviewHtml + `
-                <div style="text-align: center; padding: 24px; color: var(--bom-text-muted); font-size: 0.82rem;">
-                    No revision history recorded yet for this recipe.
-                </div>
-            `;
-            return;
-        }
-
-        let timelineHtml = '<div class="audit-timeline-container">';
-
-        logs.forEach(log => {
-            let iconClass = '';
-            let iconGlyph = 'ph-clock-counter-clockwise';
-            let badgeClass = 'badge-updated';
-            let badgeText = log.actionType || 'UPDATED';
-
-            if (log.actionType === 'CREATED') {
-                iconClass = 'is-created';
-                iconGlyph = 'ph-plus-circle';
-                badgeClass = 'badge-created';
-                badgeText = 'RECIPE CREATED';
-            } else if (log.actionType === 'PRICE_CHANGE') {
-                iconClass = 'is-price';
-                iconGlyph = 'ph-currency-circle-dollar';
-                badgeClass = 'badge-price';
-                badgeText = 'PRICE ADJUSTED';
-            } else if (log.actionType === 'BOM_CHANGE' || log.actionType === 'BOM_MODIFIED') {
-                iconClass = 'is-bom';
-                iconGlyph = 'ph-cooking-pot';
-                badgeClass = 'badge-bom';
-                badgeText = 'RECIPE MODIFIED';
-            }
-
-            const userName = log.user?.name || 'Dorothy Diaz';
-            const userRole = log.user?.role || 'Staff Member';
-            const userEmail = log.user?.email || '';
-            const userAvatar = log.user?.avatar || userName.substring(0, 2).toUpperCase();
-
-            let diffRows = '';
-            if (log.changes && log.changes.length > 0) {
-                diffRows = `
-                    <table class="audit-diff-table">
-                        <thead>
-                            <tr>
-                                <th style="width: 32%;">Property / Field</th>
-                                <th style="width: 34%;">Previous Value</th>
-                                <th style="width: 34%;">New Value</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${log.changes.map(ch => `
-                                <tr>
-                                    <td style="font-weight: 600; color: var(--bom-text-strong);">${ch.field}</td>
-                                    <td><span class="diff-val-old">${ch.oldValue || '—'}</span></td>
-                                    <td><span class="diff-val-new">${ch.newValue || '—'}</span></td>
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
-                `;
-            }
-
-            timelineHtml += `
-                <div class="audit-timeline-item">
-                    <div class="audit-timeline-node-icon ${iconClass}">
-                        <i class="ph ${iconGlyph}"></i>
-                    </div>
-                    <div class="audit-item-header">
-                        <div class="audit-user-profile">
-                            <div class="audit-user-avatar" title="${userEmail}">${userAvatar}</div>
-                            <div>
-                                <div class="audit-user-name">${userName}</div>
-                                <div class="audit-user-role">${userRole}</div>
-                            </div>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <span class="audit-badge ${badgeClass}">${badgeText}</span>
-                            <span style="font-size: 0.72rem; color: var(--bom-text-muted); font-weight: 500;">
-                                <i class="ph ph-clock" style="vertical-align: middle;"></i> ${log.formattedDate}
-                            </span>
-                        </div>
-                    </div>
-                    <div class="audit-summary-text">${log.summary || 'Recipe modified'}</div>
-                    ${diffRows}
-                </div>
-            `;
-        });
-
-        timelineHtml += '</div>';
-        container.innerHTML = overviewHtml + timelineHtml;
+        const duration = level === 'warning' ? 5000 : 3400;
+        setTimeout(() => {
+            toast.style.opacity = '0';
+            toast.style.transition = 'opacity 0.2s ease';
+            setTimeout(() => toast.remove(), 220);
+        }, duration);
     }
 
     // =========================================================================
-    // RENDERING: BOM MASTER GRID & KPI STATS
+    // 3. CUSTOM UOM DROPDOWN + NON-BLOCKING CONVERSION CHECK
     // =========================================================================
-    function renderBomView() {
-        const query = (window.AppStore.searchQuery || '').trim().toLowerCase();
-        const catFilter = window.AppStore.categoryFilter;
+    function mountBomUomSelect(selectEl, initialCode, onChangeCallback) {
+        if (!selectEl) return;
+        const codeUpper = String(initialCode || 'PCS').trim().toUpperCase();
+        selectEl.value = codeUpper;
+        selectEl.setAttribute('data-uom-current', codeUpper);
 
-        // Reconcile any newly flagged hasBom products from Item Master into BOM state
-        window.AppStore.products.forEach(p => {
-            if (p.hasBom && !window.AppStore.boms.some(b => b.productId === p.id)) {
-                window.AppStore.boms.push({
-                    productId: p.id,
-                    yield: 1,
-                    ingredients: []
-                });
+        const doMount = () => {
+            if (!window.UomRegistry || typeof window.UomRegistry.createCustomDropdown !== 'function') {
+                return;
             }
-        });
-
-        // Build list of products that have a BOM configured or flagged in Item Master
-        const items = [];
-        window.AppStore.boms.forEach(bom => {
-            const product = window.AppStore.products.find(p => p.id === bom.productId);
-            if (!product) return;
-            // If product hasBom is explicitly set to false and has no ingredients, omit from BOM view
-            if (product.hasBom === false && (!bom.ingredients || bom.ingredients.length === 0)) return;
-
-            // Apply category filter
-            if (catFilter !== 'ALL' && product.category !== catFilter) return;
-
-            // Search filter
-            if (query) {
-                const matchName = product.name.toLowerCase().includes(query);
-                const matchSku = product.sku.toLowerCase().includes(query);
-                const matchCat = (product.category || '').toLowerCase().includes(query);
-                const matchIng = (bom.ingredients || []).some(ing => (ing.name || '').toLowerCase().includes(query) || (ing.rawSku || '').toLowerCase().includes(query));
-                if (!matchName && !matchSku && !matchCat && !matchIng) return;
-            }
-
-            const hasIngredients = bom.ingredients && bom.ingredients.length > 0;
-            const totalCost = hasIngredients ? calculateBomCost(bom) : 0;
-            const selling = Number(product.sellingPrice) || 0;
-            const profit = hasIngredients ? (selling - totalCost) : 0;
-            const marginPct = (hasIngredients && selling > 0) ? ((profit / selling) * 100) : 0;
-
-            items.push({
-                product,
-                bom,
-                hasIngredients,
-                totalCost,
-                selling,
-                profit,
-                marginPct
+            window.UomRegistry.createCustomDropdown(selectEl, {
+                value: codeUpper,
+                placeholder: 'UOM',
+                onChange: (newCode) => {
+                    if (typeof onChangeCallback === 'function') {
+                        onChangeCallback(newCode);
+                    }
+                },
             });
-        });
+        };
 
-        // Update KPIs
-        const totalBoms = items.length;
-        const configuredItems = items.filter(i => i.hasIngredients);
-        const pendingCount = totalBoms - configuredItems.length;
-
-        document.getElementById('statActiveBoms').textContent = totalBoms;
-
-        if (configuredItems.length > 0) {
-            const avgCost = configuredItems.reduce((acc, i) => acc + i.totalCost, 0) / configuredItems.length;
-            const avgMargin = configuredItems.reduce((acc, i) => acc + i.marginPct, 0) / configuredItems.length;
-            const profitableCount = configuredItems.filter(i => i.profit > 0).length;
-            const deficitCount = configuredItems.length - profitableCount;
-
-            document.getElementById('statAvgCost').textContent = formatPHP(avgCost);
-            document.getElementById('statAvgMargin').textContent = `${avgMargin.toFixed(1)}%`;
-            document.getElementById('statProfitableCount').textContent = `${profitableCount} Gaining`;
-            document.getElementById('statDeficitCount').textContent = pendingCount > 0 ? `${pendingCount} Pending` : `${deficitCount} At Deficit`;
-
-            const healthEl = document.getElementById('statMarginHealth');
-            if (avgMargin >= 30) {
-                healthEl.textContent = 'High Profit Margin';
-                healthEl.style.color = 'var(--bom-success)';
-            } else if (avgMargin > 0) {
-                healthEl.textContent = 'Moderate Margin';
-                healthEl.style.color = 'var(--bom-warning)';
-            } else {
-                healthEl.textContent = 'Critical Margin Alert';
-                healthEl.style.color = 'var(--bom-danger)';
+        if (window.UomRegistry) {
+            if (window.UomRegistry.isLoaded) {
+                doMount();
+            } else if (typeof window.UomRegistry.load === 'function') {
+                window.UomRegistry.load().then(doMount);
             }
-        } else {
-            document.getElementById('statAvgCost').textContent = '₱0.00';
-            document.getElementById('statAvgMargin').textContent = '0.0%';
-            document.getElementById('statProfitableCount').textContent = '0 Gaining';
-            document.getElementById('statDeficitCount').textContent = `${pendingCount} Pending`;
+        }
+    }
+
+    /**
+     * Evaluate whether selectedUom links cleanly to itemBaseUom.
+     * NEVER blocks selection or saving; warns with non-blocking toast + inline badge.
+     */
+    function checkUomConversionLink(selectedUom, baseUom, contextLabel, notifyUser = false) {
+        const sel = String(selectedUom || '').trim().toUpperCase();
+        const base = String(baseUom || '').trim().toUpperCase();
+        if (!sel || !base || sel === base) {
+            return { linked: true, factor: 1, reason: '' };
         }
 
-        // Render Table Rows
-        if (items.length === 0) {
-            bomMasterTbody.innerHTML = `
-                <tr>
-                    <td colspan="9" style="text-align: center; padding: 48px 24px; color: var(--bom-text-muted);">
-                        <i class="ph ph-cooking-pot" style="font-size: 38px; color: var(--bom-text-subtle); margin-bottom: 8px; display: inline-block;"></i>
-                        <div style="font-weight: 700; color: var(--bom-text-strong); font-size: 0.95rem;">No Bill of Materials recipes found</div>
-                        <div style="font-size: 0.8rem; margin-top: 4px;">Items flagged with "Has Bill of Materials" in Item Master or created here will automatically appear.</div>
-                    </td>
-                </tr>
-            `;
+        if (window.UomRegistry && window.UomRegistry.isLoaded) {
+            const fromUnit = window.UomRegistry.get(sel);
+            const toUnit = window.UomRegistry.get(base);
+            const factor = window.UomRegistry.convert(1, sel, base);
+            if (factor !== null && !Number.isNaN(factor) && factor > 0) {
+                return { linked: true, factor, reason: '' };
+            }
+            const fromCat = fromUnit?.uom_category || 'UNKNOWN';
+            const toCat = toUnit?.uom_category || 'UNKNOWN';
+            const reason = `No conversion link (${sel} [${fromCat}] vs base ${base} [${toCat}])`;
+            if (notifyUser) {
+                showBomToast(
+                    `No UOM conversion link between ${sel} and ${contextLabel || 'item'}'s base unit (${base}). Kept selection — 1:1 fallback will be used.`,
+                    'warning'
+                );
+            }
+            return { linked: false, factor: 1, reason };
+        }
+
+        // Offline fallback before UomRegistry finishes loading
+        return { linked: true, factor: 1, reason: '' };
+    }
+
+    function applyWarnBadge(badgeEl, checkResult) {
+        if (!badgeEl) return;
+        if (checkResult && !checkResult.linked) {
+            badgeEl.hidden = false;
+            badgeEl.title = checkResult.reason;
+        } else {
+            badgeEl.hidden = true;
+            badgeEl.title = '';
+        }
+    }
+
+    // =========================================================================
+    // 4. WORKSPACE TABS CONTROLLER (Directory <-> BOM Configuration)
+    // =========================================================================
+    function syncCategoryDropdown() {
+        if (!dom.categoryFilter) return;
+        const current = dom.categoryFilter.value || 'ALL';
+        dom.categoryFilter.innerHTML = '<option value="ALL">All Categories</option>' +
+            window.BomStore.categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        dom.categoryFilter.value = window.BomStore.categories.includes(current) ? current : 'ALL';
+    }
+
+    window.switchBomWorkspace = function (workspace) {
+        const target = workspace === 'configure' ? 'configure' : 'directory';
+        window.BomStore.activeWorkspace = target;
+
+        if (dom.workspaceDir) dom.workspaceDir.style.display = target === 'directory' ? '' : 'none';
+        if (dom.workspaceCfg) dom.workspaceCfg.style.display = target === 'configure' ? '' : 'none';
+
+        if (dom.tabBtnDir) dom.tabBtnDir.classList.toggle('active', target === 'directory');
+        if (dom.tabBtnCfg) dom.tabBtnCfg.classList.toggle('active', target === 'configure');
+
+        closeBomItemPicker();
+    };
+
+    function updatePrimarySummaryChip(product) {
+        if (!dom.primarySummaryChip) return;
+        if (!product) {
+            dom.primarySummaryChip.hidden = true;
+            if (dom.primaryItemLabel) {
+                dom.primaryItemLabel.textContent = 'Select finished product...';
+                dom.primaryItemLabel.classList.add('is-placeholder');
+            }
             return;
         }
 
-        let html = '';
-        items.forEach(({ product, bom, hasIngredients, totalCost, selling, profit, marginPct }) => {
-            const isExpanded = window.AppStore.expandedProductIds.has(product.id);
+        if (dom.primaryItemLabel) {
+            dom.primaryItemLabel.textContent = `${product.name} (${product.sku})`;
+            dom.primaryItemLabel.classList.remove('is-placeholder');
+        }
 
-            // Determine status
-            let statusPillClass = 'profitable';
-            let statusText = `Gaining Profit (+${marginPct.toFixed(1)}%)`;
-            let statusIcon = 'ph-trend-up';
+        const trackMap = {
+            lots: 'By Lots',
+            quantity: 'By Quantity',
+            serial: 'By Serial Number',
+        };
+        const trackLabel = trackMap[String(product.tracking_by || 'lots').toLowerCase()] || 'By Lots';
 
-            if (!hasIngredients) {
-                statusPillClass = 'is-pending';
-                statusText = 'Recipe Pending';
-                statusIcon = 'ph-clock-countdown';
-            } else if (marginPct <= 0) {
-                statusPillClass = 'unprofitable';
-                statusText = `Loss Deficit (${marginPct.toFixed(1)}%)`;
-                statusIcon = 'ph-trend-down';
-            } else if (marginPct < 20) {
-                statusPillClass = 'low-margin';
-                statusText = `Low Margin (+${marginPct.toFixed(1)}%)`;
-                statusIcon = 'ph-trend-up';
-            }
-
-            // 1. Parent Row
-            html += `
-                <tr class="bom-row" onclick="toggleBomBreakdown(${product.id})">
-                    <td style="text-align: center;">
-                        <button type="button" class="bom-expand-btn ${isExpanded ? 'is-expanded' : ''}" onclick="event.stopPropagation(); toggleBomBreakdown(${product.id})">
-                            <i class="ph ph-caret-down"></i>
-                        </button>
-                    </td>
-                    <td>
-                        <div class="bom-product-title-group">
-                            <div class="bom-product-icon"><i class="ph ph-cube"></i></div>
-                            <div>
-                                <div class="bom-product-name">${product.name}</div>
-                                <div class="bom-product-sku">SKU: ${product.sku} &bull; Yield: ${bom.yield || 1} ${product.unit || 'unit'}</div>
-                            </div>
-                        </div>
-                    </td>
-                    <td>
-                        <span style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; background: ${getCategoryPalette(getCategoryMeta(product.category).color).bg}; color: ${getCategoryPalette(getCategoryMeta(product.category).color).text}; border: 1px solid ${getCategoryPalette(getCategoryMeta(product.category).color).border};">
-                            <i class="ph ${getCategoryMeta(product.category).icon}"></i>
-                            <span>${product.category}</span>
-                        </span>
-                    </td>
-                    <td class="td-right" style="font-weight: 700; color: var(--bom-text-strong);">
-                        ${hasIngredients ? formatPHP(totalCost) : '<span style="color:var(--bom-text-muted); font-size:0.74rem;">Pending Setup</span>'}
-                    </td>
-                    <td class="td-right" style="font-weight: 700;">${formatPHP(selling)}</td>
-                    <td class="td-right" style="font-weight: 700; color: ${hasIngredients ? (profit >= 0 ? 'var(--bom-success)' : 'var(--bom-danger)') : 'var(--bom-text-muted)'};">
-                        ${hasIngredients ? ((profit >= 0 ? '+' : '') + formatPHP(profit)) : '<span style="color:var(--bom-text-muted);">—</span>'}
-                    </td>
-                    <td class="td-right" style="font-weight: 800; color: ${hasIngredients ? (marginPct >= 0 ? 'var(--bom-success)' : 'var(--bom-danger)') : 'var(--bom-text-muted)'};">
-                        ${hasIngredients ? marginPct.toFixed(1) + '%' : '<span style="color:var(--bom-text-muted);">—</span>'}
-                    </td>
-                    <td>
-                        <span class="bom-profit-pill ${statusPillClass}">
-                            <i class="ph ${statusIcon}"></i>
-                            <span>${statusText}</span>
-                        </span>
-                    </td>
-                    <td class="td-right">
-                        <button type="button" class="${hasIngredients ? 'bom-action-btn-secondary' : 'bom-action-btn-primary'}" onclick="event.stopPropagation(); openBomDrawer(${product.id})" style="padding: 5px 12px; font-size: 0.74rem;">
-                            <i class="ph ${hasIngredients ? 'ph-pencil-simple' : 'ph-plus-circle'}"></i>
-                            <span>${hasIngredients ? 'Edit BOM' : 'Set Recipe'}</span>
-                        </button>
-                    </td>
-                </tr>
-            `;
-
-            // 2. Nested Raw Materials Breakdown Row
-            const ingredients = bom.ingredients || [];
-            html += `
-                <tr class="bom-breakdown-row ${isExpanded ? '' : 'is-hidden'}" id="breakdown-row-${product.id}">
-                    <td colspan="9" style="padding: 0;">
-                        <div class="bom-breakdown-box">
-            `;
-
-            if (!hasIngredients) {
-                html += `
-                            <div style="text-align: center; padding: 26px 16px;">
-                                <div style="font-size: 2rem; color: #d97706; margin-bottom: 8px;"><i class="ph ph-receipt"></i></div>
-                                <div style="font-weight: 700; color: var(--bom-text-strong); font-size: 0.88rem;">Recipe Not Configured Yet</div>
-                                <div style="font-size: 0.76rem; color: var(--bom-text-muted); max-width: 440px; margin: 4px auto 14px;">
-                                    "${product.name}" is marked as having a Bill of Materials in Item Master. Define its component raw materials and automated inventory deductions.
-                                </div>
-                                <button type="button" class="bom-action-btn-primary" onclick="openBomDrawer(${product.id})" style="font-size: 0.76rem; margin: 0 auto; display: inline-flex;">
-                                    <i class="ph ph-plus-circle"></i>
-                                    <span>Configure Bill of Materials</span>
-                                </button>
-                            </div>
-                `;
-            } else {
-                html += `
-                            <div class="bom-breakdown-header">
-                                <span class="bom-breakdown-title">
-                                    <i class="ph ph-list-dashes" style="color: var(--bom-primary-dark);"></i>
-                                    <span>Raw Materials Recipe Breakdown (${ingredients.length} ${ingredients.length === 1 ? 'component' : 'components'})</span>
-                                </span>
-                                <span style="font-size: 0.72rem; color: var(--bom-text-muted);">
-                                    Batch Cost: <strong>${formatPHP(totalCost * (bom.yield || 1))}</strong> (Yield: ${bom.yield || 1})
-                                </span>
-                            </div>
-                            <table class="bom-subtable">
-                                <thead>
-                                    <tr>
-                                        <th>Component Material</th>
-                                        <th>Material SKU</th>
-                                        <th class="th-right">Recipe Quantity</th>
-                                        <th class="th-right">Item Master Cost</th>
-                                        <th class="th-right">Extended Cost</th>
-                                        <th style="width: 160px;">Cost Contribution %</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${ingredients.map(ing => {
-                                        const extCost = (Number(ing.qty) || 0) * (Number(ing.unitCost) || 0);
-                                        const batchCost = totalCost * (bom.yield || 1);
-                                        const pct = batchCost > 0 ? ((extCost / batchCost) * 100).toFixed(1) : 0;
-                                        return `
-                                            <tr>
-                                                <td style="font-weight: 600; color: var(--bom-text-strong);">${ing.name}</td>
-                                                <td><span style="font-family: monospace; font-size: 0.72rem; color: var(--bom-text-muted);">${ing.rawSku || '—'}</span></td>
-                                                <td class="td-right" style="font-weight: 600;">${ing.qty} ${ing.unit}</td>
-                                                <td class="td-right">${formatPHP(ing.unitCost)}</td>
-                                                <td class="td-right" style="font-weight: 700; color: var(--bom-text-strong);">${formatPHP(extCost)}</td>
-                                                <td>
-                                                    <div class="bom-cost-bar-wrap">
-                                                        <div class="bom-cost-bar">
-                                                            <div class="bom-cost-fill" style="width: ${Math.min(100, pct)}%;"></div>
-                                                        </div>
-                                                        <span style="font-size: 0.68rem; font-weight: 600; min-width: 38px; text-align: right;">${pct}%</span>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        `;
-                                    }).join('')}
-                                </tbody>
-                                <tfoot>
-                                    <tr>
-                                        <td colspan="4">Total Recipe Raw Material Cost</td>
-                                        <td class="td-right">${formatPHP(totalCost * (bom.yield || 1))}</td>
-                                        <td><strong>100% of Materials</strong></td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                `;
-            }
-
-            html += `
-                        </div>
-                    </td>
-                </tr>
-            `;
-        });
-
-        bomMasterTbody.innerHTML = html;
+        document.getElementById('chipPrimarySku').textContent = product.sku || '—';
+        document.getElementById('chipPrimaryCategory').textContent = product.category || 'Uncategorized';
+        document.getElementById('chipPrimaryBaseUom').textContent = product.uom || 'PCS';
+        document.getElementById('chipPrimaryTracking').textContent = trackLabel;
+        document.getElementById('chipPrimaryPrice').textContent = formatPHP(product.selling_price || 0);
+        dom.primarySummaryChip.hidden = false;
     }
 
-    window.toggleBomBreakdown = function(productId) {
-        if (window.AppStore.expandedProductIds.has(productId)) {
-            window.AppStore.expandedProductIds.delete(productId);
-        } else {
-            window.AppStore.expandedProductIds.add(productId);
-        }
-        renderBomView();
-    };
+    window.openBomConfigure = function (idOrMode) {
+        if (idOrMode === 'new' || !idOrMode) {
+            window.BomStore.editingBomId = null;
+            if (dom.editingId) dom.editingId.value = '';
+            if (dom.primaryItemId) dom.primaryItemId.value = '';
+            if (dom.configTitle) dom.configTitle.textContent = 'Create BOM Configuration';
+            if (dom.configSub) dom.configSub.textContent = 'Select a finished product, add raw ingredients, and optionally link quality grades or by-products.';
+            if (dom.tabCfgLabel) dom.tabCfgLabel.textContent = 'BOM Configuration';
+            if (dom.tabCfgBadge) dom.tabCfgBadge.textContent = 'New';
+            if (dom.btnSaveBomText) dom.btnSaveBomText.textContent = 'Save BOM Configuration';
+            if (dom.btnCloneBom) dom.btnCloneBom.style.display = 'none';
 
-    window.toggleAllBomBreakdowns = function() {
-        const anyCollapsed = window.AppStore.boms.some(b => !window.AppStore.expandedProductIds.has(b.productId));
-        if (anyCollapsed) {
-            window.AppStore.boms.forEach(b => window.AppStore.expandedProductIds.add(b.productId));
-            document.getElementById('textExpandAllBoms').textContent = 'Collapse All';
-            document.getElementById('iconExpandAllBoms').className = 'ph ph-arrows-in-line-vertical';
-        } else {
-            window.AppStore.expandedProductIds.clear();
-            document.getElementById('textExpandAllBoms').textContent = 'Expand All';
-            document.getElementById('iconExpandAllBoms').className = 'ph ph-arrows-out-line-vertical';
-        }
-        renderBomView();
-    };
+            updatePrimarySummaryChip(null);
+            if (dom.batchYield) dom.batchYield.value = '1';
+            if (dom.laborCost) dom.laborCost.value = '0.00';
+            if (dom.overheadCost) dom.overheadCost.value = '0.00';
+            if (dom.sellingPrice) dom.sellingPrice.value = '';
+            if (dom.prepMinutes) dom.prepMinutes.value = '30';
+            if (dom.shelfLifeDays) dom.shelfLifeDays.value = '7';
+            if (dom.explodeOnSale) dom.explodeOnSale.checked = true;
+            if (dom.instructions) dom.instructions.value = '';
+            applyWarnBadge(dom.yieldUomWarn, { linked: true });
+            mountBomUomSelect(dom.yieldUom, 'PCS', handlePrimaryUomChange);
 
-    window.handleBomCategoryFilter = function(val) {
-        window.AppStore.categoryFilter = val;
-        renderBomView();
-    };
-
-    bomSearchInput.addEventListener('input', function(e) {
-        window.AppStore.searchQuery = e.target.value;
-        renderBomView();
-    });
-
-    // Populate category dropdowns
-    function syncCategoryDropdowns() {
-        const cats = window.AppStore.categories;
-        bomCategoryFilter.innerHTML = '<option value="ALL">All Categories</option>' + cats.map(c => `<option value="${c}">${c}</option>`).join('');
-        newProdCategory.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
-    }
-
-    // =========================================================================
-    // SLIDE-OUT DRAWER: CREATE / EDIT BOM CONTROLLER
-    // =========================================================================
-    window.switchBomDrawerMode = function(mode) {
-        currentDrawerMode = mode;
-        const btnExisting = document.getElementById('btnModeExisting');
-        const btnNew = document.getElementById('btnModeNew');
-        const secExisting = document.getElementById('sectionExistingProduct');
-        const secNew = document.getElementById('sectionNewProduct');
-
-        if (mode === 'existing') {
-            btnExisting.classList.add('active');
-            btnNew.classList.remove('active');
-            secExisting.style.display = 'flex';
-            secNew.style.display = 'none';
-            handleSelectExistingProduct(selectExistingItem.value);
-        } else {
-            btnExisting.classList.remove('active');
-            btnNew.classList.add('active');
-            secExisting.style.display = 'none';
-            secNew.style.display = 'flex';
-            bomProductId.value = '';
-            newProdSku.value = 'PRD-' + Math.floor(1000 + Math.random() * 9000);
-            newProdName.value = '';
-            newProdName.focus();
-        }
-        recalculateDrawerBomFinancials();
-    };
-
-    window.handleSelectExistingProduct = function(prodId) {
-        const prod = window.AppStore.products.find(p => p.id === Number(prodId));
-        if (!prod) return;
-        bomProductId.value = prod.id;
-        bomSellingPrice.value = Number(prod.sellingPrice || 0).toFixed(2);
-
-        document.getElementById('bomTrackPhysicalStock').checked = prod.trackPhysicalStock !== undefined ? prod.trackPhysicalStock : (prod.trackStock !== false);
-        document.getElementById('bomExplodeBomOnSale').checked = prod.explodeBomOnSale !== undefined ? prod.explodeBomOnSale : (prod.hasBom !== false);
-
-        // If this product already has a configured BOM recipe, sync its yield and ingredients
-        const existingBom = window.AppStore.boms.find(b => b.productId === prod.id);
-        if (existingBom) {
-            bomBatchYield.value = existingBom.yield || 1;
-            bomIngredientRowsContainer.innerHTML = '';
-            if (existingBom.ingredients && existingBom.ingredients.length > 0) {
-                existingBom.ingredients.forEach(ing => addBomIngredientRow(ing));
-            } else {
-                addBomIngredientRow();
-            }
-        }
-        recalculateDrawerBomFinancials();
-    };
-
-    window.openBomDrawer = function(idOrMode) {
-        syncCategoryDropdowns();
-        populateExistingItemsDropdown();
-        switchBomDrawerTab('tab-bom-builder');
-
-        if (idOrMode === 'new') {
-            document.getElementById('drawerBomTitle').textContent = 'Create BOM & Recipe';
-            document.getElementById('drawerBomSubtitle').textContent = 'Set component raw materials and automated inventory deductions';
-            document.getElementById('btnSaveBomText').textContent = 'Save BOM & Product';
-
-            // Reset inputs
-            bomProductId.value = '';
-            bomSellingPrice.value = '';
-            bomBatchYield.value = 1;
-            document.getElementById('bomTrackPhysicalStock').checked = true;
-            document.getElementById('bomExplodeBomOnSale').checked = true;
-            bomIngredientRowsContainer.innerHTML = '';
-
-            // Add 2 initial ingredient rows
-            addBomIngredientRow();
+            if (dom.ingredientContainer) dom.ingredientContainer.innerHTML = '';
+            if (dom.outputContainer) dom.outputContainer.innerHTML = '';
             addBomIngredientRow();
 
-            switchBomDrawerMode('existing');
-        } else {
-            const product = window.AppStore.products.find(p => p.id === Number(idOrMode));
-            if (!product) return;
-
-            document.getElementById('drawerBomTitle').textContent = `Edit BOM: ${product.name}`;
-            document.getElementById('drawerBomSubtitle').textContent = `SKU: ${product.sku} • Category: ${product.category}`;
-            document.getElementById('btnSaveBomText').textContent = 'Update BOM';
-
-            bomProductId.value = product.id;
-            selectExistingItem.value = product.id;
-            bomSellingPrice.value = Number(product.sellingPrice || 0).toFixed(2);
-            document.getElementById('bomTrackPhysicalStock').checked = product.trackPhysicalStock !== undefined ? product.trackPhysicalStock : (product.trackStock !== false);
-            document.getElementById('bomExplodeBomOnSale').checked = product.explodeBomOnSale !== undefined ? product.explodeBomOnSale : (product.hasBom !== false);
-
-            const bom = window.AppStore.boms.find(b => b.productId === product.id);
-            bomBatchYield.value = (bom && bom.yield) ? bom.yield : 1;
-
-            bomIngredientRowsContainer.innerHTML = '';
-            if (bom && bom.ingredients && bom.ingredients.length > 0) {
-                bom.ingredients.forEach(ing => {
-                    addBomIngredientRow(ing);
-                });
-            } else {
-                addBomIngredientRow();
-            }
-
-            switchBomDrawerMode('existing');
-            document.getElementById('bomModeSwitcher').style.display = 'none'; // Lock mode on edit
+            recalculateBomFinancials();
+            switchBomWorkspace('configure');
+            return;
         }
 
-        recalculateDrawerBomFinancials();
-        bomDrawerBackdrop.classList.add('is-open');
-        bomDrawer.classList.add('is-open');
+        const bom = window.BomStore.boms.find(b => Number(b.id) === Number(idOrMode));
+        if (!bom) {
+            showBomToast('BOM record not found.', 'error');
+            return;
+        }
+
+        window.BomStore.editingBomId = Number(bom.id);
+        if (dom.editingId) dom.editingId.value = String(bom.id);
+        if (dom.primaryItemId) dom.primaryItemId.value = String(bom.finished_item_id || '');
+
+        const primaryProd = window.BomStore.productById.get(Number(bom.finished_item_id)) || {
+            id: bom.finished_item_id,
+            sku: bom.sku,
+            name: bom.item_name,
+            category: bom.category,
+            uom: bom.base_uom || bom.uom,
+            selling_price: bom.selling_price,
+            tracking_by: 'lots',
+        };
+
+        if (dom.configTitle) dom.configTitle.textContent = `Configure BOM: ${bom.item_name}`;
+        if (dom.configSub) dom.configSub.textContent = `${bom.bom_code} \u2022 SKU: ${bom.sku} \u2022 Edit ingredients, quality grades & by-products`;
+        if (dom.tabCfgLabel) dom.tabCfgLabel.textContent = bom.item_name;
+        if (dom.tabCfgBadge) dom.tabCfgBadge.textContent = 'Editing';
+        if (dom.btnSaveBomText) dom.btnSaveBomText.textContent = 'Update BOM Configuration';
+        if (dom.btnCloneBom) dom.btnCloneBom.style.display = 'inline-flex';
+
+        updatePrimarySummaryChip(primaryProd);
+        if (dom.batchYield) dom.batchYield.value = formatQty(bom.yield_quantity || 1);
+        if (dom.laborCost) dom.laborCost.value = Number(bom.labor_cost || 0).toFixed(2);
+        if (dom.overheadCost) dom.overheadCost.value = Number(bom.overhead_cost || 0).toFixed(2);
+        if (dom.sellingPrice) dom.sellingPrice.value = Number(bom.selling_price || 0).toFixed(2);
+        if (dom.prepMinutes) dom.prepMinutes.value = String(bom.prep_time_minutes ?? 30);
+        if (dom.shelfLifeDays) dom.shelfLifeDays.value = String(bom.shelf_life_days ?? 7);
+        if (dom.explodeOnSale) dom.explodeOnSale.checked = bom.explode_on_sale !== false;
+        if (dom.instructions) dom.instructions.value = bom.instructions || '';
+
+        const yieldUomCode = String(bom.uom || primaryProd.uom || 'PCS').toUpperCase();
+        mountBomUomSelect(dom.yieldUom, yieldUomCode, handlePrimaryUomChange);
+        const yCheck = checkUomConversionLink(yieldUomCode, primaryProd.uom || yieldUomCode, primaryProd.name, false);
+        applyWarnBadge(dom.yieldUomWarn, yCheck);
+
+        if (dom.ingredientContainer) dom.ingredientContainer.innerHTML = '';
+        if (Array.isArray(bom.ingredients) && bom.ingredients.length > 0) {
+            bom.ingredients.forEach(ing => addBomIngredientRow(ing));
+        } else {
+            addBomIngredientRow();
+        }
+
+        if (dom.outputContainer) dom.outputContainer.innerHTML = '';
+        if (Array.isArray(bom.outputs) && bom.outputs.length > 0) {
+            bom.outputs.forEach(out => addBomOutputRow(out));
+        }
+
+        recalculateBomFinancials();
+        switchBomWorkspace('configure');
     };
 
-    window.closeBomDrawer = function() {
-        bomDrawerBackdrop.classList.remove('is-open');
-        bomDrawer.classList.remove('is-open');
-        document.getElementById('bomModeSwitcher').style.display = 'flex';
-        switchBomDrawerTab('tab-bom-builder');
+    /**
+     * Clone an existing BOM (same ingredients & quantities) onto a different Finished Product
+     * (e.g. Premium Waffles -> Good Waffles) and immediately open the Product Picker.
+     */
+    window.cloneBomToProduct = function (bomId) {
+        const bom = window.BomStore.boms.find(b => Number(b.id) === Number(bomId));
+        if (!bom) return;
+
+        window.BomStore.editingBomId = null;
+        if (dom.editingId) dom.editingId.value = '';
+        if (dom.primaryItemId) dom.primaryItemId.value = '';
+
+        if (dom.configTitle) dom.configTitle.textContent = `Clone Recipe from "${bom.item_name}"`;
+        if (dom.configSub) dom.configSub.textContent = 'Ingredients & batch quantities copied. Pick the target product (e.g. Good Waffles) and save.';
+        if (dom.tabCfgLabel) dom.tabCfgLabel.textContent = 'Cloned Recipe';
+        if (dom.tabCfgBadge) dom.tabCfgBadge.textContent = 'Clone';
+        if (dom.btnSaveBomText) dom.btnSaveBomText.textContent = 'Save Cloned BOM';
+        if (dom.btnCloneBom) dom.btnCloneBom.style.display = 'none';
+
+        updatePrimarySummaryChip(null);
+        if (dom.batchYield) dom.batchYield.value = formatQty(bom.yield_quantity || 1);
+        if (dom.laborCost) dom.laborCost.value = Number(bom.labor_cost || 0).toFixed(2);
+        if (dom.overheadCost) dom.overheadCost.value = Number(bom.overhead_cost || 0).toFixed(2);
+        if (dom.sellingPrice) dom.sellingPrice.value = '';
+        if (dom.prepMinutes) dom.prepMinutes.value = String(bom.prep_time_minutes ?? 30);
+        if (dom.shelfLifeDays) dom.shelfLifeDays.value = String(bom.shelf_life_days ?? 7);
+        if (dom.explodeOnSale) dom.explodeOnSale.checked = bom.explode_on_sale !== false;
+        if (dom.instructions) dom.instructions.value = bom.instructions || '';
+        applyWarnBadge(dom.yieldUomWarn, { linked: true });
+        mountBomUomSelect(dom.yieldUom, bom.uom || 'PCS', handlePrimaryUomChange);
+
+        if (dom.ingredientContainer) dom.ingredientContainer.innerHTML = '';
+        (bom.ingredients || []).forEach(ing => addBomIngredientRow(ing));
+        if (!bom.ingredients || bom.ingredients.length === 0) addBomIngredientRow();
+
+        if (dom.outputContainer) dom.outputContainer.innerHTML = '';
+        recalculateBomFinancials();
+        switchBomWorkspace('configure');
+
+        showBomToast(`Copied ${bom.item_name}'s recipe! Select your target product now.`, 'success');
+        setTimeout(() => {
+            if (dom.primaryItemTrigger) {
+                openBomItemPicker({ target: 'primary' }, dom.primaryItemTrigger);
+            }
+        }, 120);
     };
 
-    function populateExistingItemsDropdown() {
-        const prods = window.AppStore.products;
-        selectExistingItem.innerHTML = prods.map(p => `
-            <option value="${p.id}">
-                ${p.name} (${p.sku}) &bull; Category: ${p.category} &bull; Price: ${formatPHP(p.sellingPrice)}
-            </option>
-        `).join('');
+    window.cloneActiveBomToProduct = function () {
+        if (window.BomStore.editingBomId) {
+            window.cloneBomToProduct(window.BomStore.editingBomId);
+        }
+    };
+
+    // =========================================================================
+    // 5. STOCK-IN STYLE SEARCHABLE ITEM PICKER POPOVER
+    // =========================================================================
+    function positionFloatingPopover(triggerEl, popoverEl, preferredWidth = 350) {
+        if (!triggerEl || !popoverEl) return;
+        const rect = triggerEl.getBoundingClientRect();
+        const width = Math.min(Math.max(preferredWidth, rect.width), window.innerWidth - 16);
+        const estimatedHeight = 320;
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const top = (spaceBelow < estimatedHeight && rect.top > estimatedHeight)
+            ? Math.max(8, rect.top - estimatedHeight - 6)
+            : Math.min(window.innerHeight - 80, rect.bottom + 6);
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+
+        popoverEl.style.width = `${width}px`;
+        popoverEl.style.top = `${top}px`;
+        popoverEl.style.left = `${left}px`;
     }
 
-    // Dynamic Raw Material / Ingredient Row in Drawer
-    window.addBomIngredientRow = function(data) {
-        const rowId = 'row-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-        const products = window.AppStore.products || [];
+    function renderBomItemPickerList(query = '') {
+        if (!dom.pickerList) return;
+        const q = String(query || '').trim().toLowerCase();
+        const products = window.BomStore.products;
 
-        const rowEl = document.createElement('div');
-        rowEl.className = 'bom-builder-item-row';
-        rowEl.id = rowId;
-
-        // Check if data matches an existing item in Item Master
-        const matchedProd = data ? products.find(p => p.sku === data.rawSku || p.name === data.name) : null;
-        let extraOption = '';
-        if (data && !matchedProd) {
-            extraOption = `<option value="custom" data-cost="${data.unitCost || 0}" data-unit="${data.unit || 'unit'}" data-sku="${data.rawSku || 'RAW'}" selected>
-                ${data.name} (${data.rawSku || 'RAW'})
-            </option>`;
+        let currentSelectedId = null;
+        if (pickerState.target === 'primary') {
+            currentSelectedId = Number(dom.primaryItemId?.value || 0);
+        } else if (pickerState.target === 'ingredient' && pickerState.rowId) {
+            const row = document.getElementById(pickerState.rowId);
+            currentSelectedId = Number(row?.dataset.itemId || 0);
+        } else if (pickerState.target === 'output' && pickerState.rowId) {
+            const row = document.getElementById(pickerState.rowId);
+            currentSelectedId = Number(row?.dataset.itemId || 0);
         }
 
-        const opts = products.map(p => {
-            const isSelected = matchedProd && matchedProd.id === p.id;
-            return `<option value="${p.id}" data-cost="${p.costPrice}" data-unit="${p.unit || 'pc'}" data-sku="${p.sku}" ${isSelected ? 'selected' : ''}>
-                ${p.name} (${p.sku}) &bull; Stock Cost: ${formatPHP(p.costPrice)}
-            </option>`;
-        }).join('');
+        const filtered = q
+            ? products.filter(p => {
+                const name = String(p.name || '').toLowerCase();
+                const sku = String(p.sku || '').toLowerCase();
+                const cat = String(p.category || '').toLowerCase();
+                return name.includes(q) || sku.includes(q) || cat.includes(q);
+            })
+            : products;
 
-        const defaultQty = data ? (data.qty !== undefined ? data.qty : 1) : 1;
-        const initialUnit = data ? data.unit : (matchedProd ? (matchedProd.unit || 'pc') : (products[0]?.unit || 'pc'));
-
-        let defaultUnitCost = 0;
-        if (data && data.unitCost !== undefined) {
-            defaultUnitCost = Number(data.unitCost);
-        } else if (matchedProd) {
-            defaultUnitCost = Number(matchedProd.costPrice || 0);
-        } else if (products[0]) {
-            defaultUnitCost = Number(products[0].costPrice || 0);
+        if (filtered.length === 0) {
+            dom.pickerList.innerHTML = `
+                <div style="padding: 18px 12px; text-align: center; font-size: 12px; color: #64748b;">
+                    No items found in Item Master${q ? ` matching "${escapeHtml(q)}"` : ''}. Create items in Item Master first.
+                </div>
+            `;
+            pickerState.focusedIndex = -1;
+            return;
         }
 
-        rowEl.innerHTML = `
-            <div>
-                <select class="bom-form-select ing-product-select" style="padding: 6px 8px; font-size: 0.78rem;" onchange="handleIngredientChange('${rowId}', true)">
-                    ${extraOption}
-                    ${opts}
-                </select>
-            </div>
-            <div style="display: flex; align-items: center; gap: 4px;">
-                <input type="number" step="any" min="0.0001" class="bom-form-input ing-qty-input" style="padding: 6px 6px; font-size: 0.78rem;" value="${defaultQty}" placeholder="Qty" oninput="recalculateDrawerBomFinancials()">
-                <span class="ing-unit-badge" style="font-size: 0.70rem; color: var(--bom-text-muted); font-weight: 600; min-width: 22px;">${initialUnit}</span>
-            </div>
-            <div>
-                <input type="number" step="any" min="0" class="bom-form-input ing-cost-input" style="padding: 6px 6px; font-size: 0.78rem; text-align: right;" value="${defaultUnitCost}" placeholder="0.00" oninput="recalculateDrawerBomFinancials()">
-            </div>
-            <div style="text-align: right;">
-                <span class="ing-subtotal-val" style="font-size: 0.76rem; font-weight: 700; color: var(--bom-text-strong); font-variant-numeric: tabular-nums;">${formatPHP(defaultQty * defaultUnitCost)}</span>
-            </div>
-            <div>
-                <button type="button" class="bom-item-delete-btn" onclick="removeBomIngredientRow('${rowId}')" title="Remove ingredient">
-                    <i class="ph ph-trash"></i>
+        dom.pickerList.innerHTML = filtered.slice(0, 80).map((p, idx) => {
+            const isSel = currentSelectedId && Number(p.id) === currentSelectedId;
+            const priceLabel = pickerState.target === 'ingredient'
+                ? formatPHP(p.cost_price || 0)
+                : formatPHP(p.selling_price || p.cost_price || 0);
+            return `
+                <button type="button"
+                        class="bom-picker-opt ${isSel ? 'is-selected' : ''}"
+                        data-item-id="${p.id}"
+                        data-opt-index="${idx}"
+                        role="option"
+                        aria-selected="${isSel ? 'true' : 'false'}"
+                        onclick="selectBomItemFromPicker(${p.id})">
+                    <span class="bom-picker-opt-main">
+                        <span class="bom-picker-opt-name">${escapeHtml(p.name)}</span>
+                        <span class="bom-picker-opt-meta">${escapeHtml(p.sku)} \u2022 ${escapeHtml(p.category || 'Uncategorized')}</span>
+                    </span>
+                    <span class="bom-picker-opt-right">
+                        <span class="bom-picker-opt-uom">${escapeHtml(p.uom || 'PCS')}</span>
+                        <span class="bom-picker-opt-price">${priceLabel}</span>
+                    </span>
                 </button>
-            </div>
+            `;
+        }).join('');
+        pickerState.focusedIndex = -1;
+    }
+
+    window.closeBomItemPicker = function () {
+        if (dom.pickerDropdown) dom.pickerDropdown.hidden = true;
+        if (pickerState.triggerEl) {
+            pickerState.triggerEl.setAttribute('aria-expanded', 'false');
+        }
+        pickerState = { target: null, rowId: null, triggerEl: null, focusedIndex: -1 };
+    };
+
+    window.openBomItemPicker = function (targetSpec, triggerEl, event) {
+        if (event) event.stopPropagation();
+        if (!dom.pickerDropdown) return;
+
+        const isSameTrigger = !dom.pickerDropdown.hidden && pickerState.triggerEl === triggerEl;
+        closeBomItemPicker();
+        if (isSameTrigger) return;
+
+        pickerState = {
+            target: targetSpec.target,
+            rowId: targetSpec.rowId || null,
+            triggerEl: triggerEl || null,
+            focusedIndex: -1,
+        };
+
+        if (dom.pickerDropdown.parentElement !== document.body) {
+            document.body.appendChild(dom.pickerDropdown);
+        }
+        dom.pickerDropdown.style.zIndex = '2147483000';
+        if (triggerEl) triggerEl.setAttribute('aria-expanded', 'true');
+        dom.pickerDropdown.hidden = false;
+        if (dom.pickerSearch) dom.pickerSearch.value = '';
+        renderBomItemPickerList('');
+        positionFloatingPopover(triggerEl, dom.pickerDropdown, 360);
+        setTimeout(() => dom.pickerSearch?.focus(), 20);
+    };
+
+    window.selectBomItemFromPicker = function (itemId) {
+        const prod = window.BomStore.productById.get(Number(itemId));
+        if (!prod) {
+            closeBomItemPicker();
+            return;
+        }
+
+        const currentTarget = pickerState.target;
+        const currentRowId = pickerState.rowId;
+        closeBomItemPicker();
+
+        if (currentTarget === 'primary') {
+            if (dom.primaryItemId) dom.primaryItemId.value = String(prod.id);
+            updatePrimarySummaryChip(prod);
+            if (dom.sellingPrice) dom.sellingPrice.value = Number(prod.selling_price || 0).toFixed(2);
+            const baseUom = String(prod.uom || 'PCS').toUpperCase();
+            mountBomUomSelect(dom.yieldUom, baseUom, handlePrimaryUomChange);
+            applyWarnBadge(dom.yieldUomWarn, { linked: true });
+            recalculateBomFinancials();
+            return;
+        }
+
+        if (currentTarget === 'ingredient' && currentRowId) {
+            const row = document.getElementById(currentRowId);
+            if (!row) return;
+            row.dataset.itemId = String(prod.id);
+            row.dataset.baseUom = String(prod.uom || 'PCS').toUpperCase();
+            row.dataset.baseCost = String(Number(prod.cost_price || 0));
+            row.dataset.itemName = String(prod.name || '');
+
+            const labelEl = row.querySelector('.bom-item-picker-text');
+            if (labelEl) {
+                labelEl.textContent = `${prod.name} (${prod.sku})`;
+                labelEl.classList.remove('is-placeholder');
+            }
+
+            const uomSel = row.querySelector('.ing-uom-select');
+            const baseUom = String(prod.uom || 'PCS').toUpperCase();
+            mountBomUomSelect(uomSel, baseUom, (newUom) => onIngredientUomChanged(currentRowId, newUom, true));
+            applyWarnBadge(row.querySelector('.bom-uom-warn-badge'), { linked: true });
+            recalculateBomFinancials();
+            return;
+        }
+
+        if (currentTarget === 'output' && currentRowId) {
+            const row = document.getElementById(currentRowId);
+            if (!row) return;
+            row.dataset.itemId = String(prod.id);
+            row.dataset.baseUom = String(prod.uom || 'PCS').toUpperCase();
+            row.dataset.itemName = String(prod.name || '');
+
+            const labelEl = row.querySelector('.bom-item-picker-text');
+            if (labelEl) {
+                labelEl.textContent = `${prod.name} (${prod.sku})`;
+                labelEl.classList.remove('is-placeholder');
+            }
+            const uomSel = row.querySelector('.out-uom-select');
+            const baseUom = String(prod.uom || 'PCS').toUpperCase();
+            mountBomUomSelect(uomSel, baseUom, (newUom) => onOutputUomChanged(currentRowId, newUom, true));
+            applyWarnBadge(row.querySelector('.bom-uom-warn-badge'), { linked: true });
+
+            const roleSel = row.querySelector('.out-role-select');
+            if (roleSel && roleSel.value === 'QUALITY_GRADE') {
+                const qtyInput = row.querySelector('.out-qty-input');
+                if (qtyInput) qtyInput.value = formatQty(dom.batchYield?.value || 1);
+            }
+            recalculateBomFinancials();
+        }
+    };
+
+    // =========================================================================
+    // 6. PRIMARY, INGREDIENT & MULTI-OUTPUT ROW HANDLERS
+    // =========================================================================
+    window.handlePrimaryUomChange = function (selectedUom) {
+        const pId = Number(dom.primaryItemId?.value || 0);
+        const prod = window.BomStore.productById.get(pId);
+        if (!prod) return;
+        const res = checkUomConversionLink(selectedUom, prod.uom, prod.name, true);
+        applyWarnBadge(dom.yieldUomWarn, res);
+        recalculateBomFinancials();
+    };
+
+    window.handlePrimaryYieldChange = function () {
+        const yieldQty = dom.batchYield?.value || '1';
+        if (dom.outputContainer) {
+            dom.outputContainer.querySelectorAll('tr').forEach(row => {
+                const roleSel = row.querySelector('.out-role-select');
+                const qtyInput = row.querySelector('.out-qty-input');
+                if (roleSel && roleSel.value === 'QUALITY_GRADE' && qtyInput) {
+                    qtyInput.value = yieldQty;
+                }
+            });
+        }
+        recalculateBomFinancials();
+    };
+
+    function onIngredientUomChanged(rowId, newUom, notifyUser) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
+        const baseUom = row.dataset.baseUom || '';
+        const name = row.dataset.itemName || 'Ingredient';
+        const res = checkUomConversionLink(newUom, baseUom, name, notifyUser);
+        applyWarnBadge(row.querySelector('.bom-uom-warn-badge'), res);
+        recalculateBomFinancials();
+    }
+
+    function onOutputUomChanged(rowId, newUom, notifyUser) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
+        const baseUom = row.dataset.baseUom || '';
+        const name = row.dataset.itemName || 'Output Item';
+        const res = checkUomConversionLink(newUom, baseUom, name, notifyUser);
+        applyWarnBadge(row.querySelector('.bom-uom-warn-badge'), res);
+        recalculateBomFinancials();
+    }
+
+    window.addBomIngredientRow = function (data = null) {
+        if (!dom.ingredientContainer) return;
+        const rowId = 'ing-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
+        const itemId = data ? Number(data.raw_item_id || 0) : 0;
+        const prod = itemId ? window.BomStore.productById.get(itemId) : null;
+
+        const displayLabel = prod
+            ? `${prod.name} (${prod.sku})`
+            : (data?.name ? `${data.name} (${data.sku || ''})` : 'Select ingredient...');
+        const hasItem = Boolean(prod || data?.name);
+        const baseUom = String(prod?.uom || data?.base_uom || data?.uom || 'PCS').toUpperCase();
+        const selectedUom = String(data?.uom || baseUom || 'PCS').toUpperCase();
+        const qty = data?.quantity !== undefined ? formatQty(data.quantity) : '1';
+        const wastePct = data?.waste_percentage !== undefined ? Number(data.waste_percentage) : 0;
+        const baseCost = prod ? Number(prod.cost_price || 0) : Number(data?.base_cost ?? data?.unit_cost ?? 0);
+
+        const tr = document.createElement('tr');
+        tr.id = rowId;
+        tr.dataset.itemId = itemId ? String(itemId) : '';
+        tr.dataset.baseUom = baseUom;
+        tr.dataset.baseCost = String(baseCost);
+        tr.dataset.itemName = prod?.name || data?.name || '';
+
+        tr.innerHTML = `
+            <td>
+                <button type="button"
+                        class="bom-item-picker-trigger is-compact"
+                        aria-haspopup="listbox"
+                        aria-expanded="false"
+                        onclick="openBomItemPicker({ target: 'ingredient', rowId: '${rowId}' }, this, event)">
+                    <span class="bom-item-picker-text ${hasItem ? '' : 'is-placeholder'}">${escapeHtml(displayLabel)}</span>
+                    <i class="ph ph-caret-down" aria-hidden="true"></i>
+                </button>
+            </td>
+            <td>
+                <input type="number" step="0.0001" min="0.0001" class="bom-input bom-input-sm bom-input-num ing-qty-input" value="${escapeHtml(qty)}" oninput="recalculateBomFinancials()" aria-label="Ingredient quantity">
+            </td>
+            <td>
+                <div class="bom-uom-cell-wrap">
+                    <select class="ing-uom-select" data-uom-select data-uom-placeholder="UOM" aria-label="Ingredient UOM">
+                        <option value="${escapeHtml(selectedUom)}" selected>${escapeHtml(selectedUom)}</option>
+                    </select>
+                    <span class="bom-uom-warn-badge" hidden>
+                        <i class="ph ph-warning" aria-hidden="true"></i>
+                        <span>No link</span>
+                    </span>
+                </div>
+            </td>
+            <td>
+                <input type="number" step="0.1" min="0" max="100" class="bom-input bom-input-sm bom-input-num ing-waste-input" value="${wastePct}" oninput="recalculateBomFinancials()" aria-label="Waste percentage">
+            </td>
+            <td style="text-align: right;">
+                <div class="bom-readonly-cost" title="View-only: Auto-synced from Item Master and converted by UOM">
+                    <span class="ing-unit-cost-display">${formatUnitCostPHP(baseCost)}</span>
+                    <span class="ing-unit-cost-uom">/ ${escapeHtml(selectedUom)}</span>
+                </div>
+            </td>
+            <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums;">
+                <span class="ing-line-total">${formatPHP(0)}</span>
+            </td>
+            <td style="text-align: center;">
+                <button type="button" class="bom-icon-action-btn is-danger" onclick="removeBomRow('${rowId}')" title="Remove ingredient">
+                    <i class="ph ph-trash" aria-hidden="true"></i>
+                </button>
+            </td>
         `;
 
-        bomIngredientRowsContainer.appendChild(rowEl);
-        handleIngredientChange(rowId, false);
+        dom.ingredientContainer.appendChild(tr);
+
+        const uomSel = tr.querySelector('.ing-uom-select');
+        mountBomUomSelect(uomSel, selectedUom, (newUom) => onIngredientUomChanged(rowId, newUom, true));
+        if (hasItem) {
+            applyWarnBadge(tr.querySelector('.bom-uom-warn-badge'), checkUomConversionLink(selectedUom, baseUom, tr.dataset.itemName, false));
+        }
+        recalculateBomFinancials();
     };
 
-    window.removeBomIngredientRow = function(rowId) {
+    window.addBomOutputRow = function (data = {}) {
+        if (!dom.outputContainer) return;
+        const rowId = 'out-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
+        const role = data.output_type || 'BY_PRODUCT';
+        const itemId = data.output_item_id ? Number(data.output_item_id) : 0;
+        const prod = itemId ? window.BomStore.productById.get(itemId) : null;
+
+        const displayLabel = prod
+            ? `${prod.name} (${prod.sku})`
+            : (data.name ? `${data.name} (${data.sku || ''})` : 'Select output item...');
+        const hasItem = Boolean(prod || data.name);
+        const defaultYield = role === 'QUALITY_GRADE' ? (dom.batchYield?.value || '1') : '1';
+        const expectedQty = data.expected_quantity !== undefined ? formatQty(data.expected_quantity) : defaultYield;
+        const baseUom = String(prod?.uom || data.base_uom || data.uom || dom.yieldUom?.value || 'PCS').toUpperCase();
+        const selectedUom = String(data.uom || baseUom || 'PCS').toUpperCase();
+        const allocPct = data.cost_allocation_pct !== undefined
+            ? Number(data.cost_allocation_pct)
+            : (role === 'CO_PRODUCT' ? 20 : 0);
+
+        const tr = document.createElement('tr');
+        tr.id = rowId;
+        tr.dataset.itemId = itemId ? String(itemId) : '';
+        tr.dataset.baseUom = baseUom;
+        tr.dataset.itemName = prod?.name || data.name || '';
+
+        tr.innerHTML = `
+            <td>
+                <select class="bom-input bom-input-sm out-role-select" onchange="onOutputRoleChanged('${rowId}')" aria-label="Output role">
+                    <option value="QUALITY_GRADE" ${role === 'QUALITY_GRADE' ? 'selected' : ''}>Quality Grade (Same Recipe)</option>
+                    <option value="CO_PRODUCT" ${role === 'CO_PRODUCT' ? 'selected' : ''}>Co-Product (Cost Split)</option>
+                    <option value="BY_PRODUCT" ${role === 'BY_PRODUCT' ? 'selected' : ''}>By-Product (Secondary)</option>
+                </select>
+            </td>
+            <td>
+                <button type="button"
+                        class="bom-item-picker-trigger is-compact"
+                        aria-haspopup="listbox"
+                        aria-expanded="false"
+                        onclick="openBomItemPicker({ target: 'output', rowId: '${rowId}' }, this, event)">
+                    <span class="bom-item-picker-text ${hasItem ? '' : 'is-placeholder'}">${escapeHtml(displayLabel)}</span>
+                    <i class="ph ph-caret-down" aria-hidden="true"></i>
+                </button>
+            </td>
+            <td>
+                <input type="number" step="0.0001" min="0.0001" class="bom-input bom-input-sm bom-input-num out-qty-input" value="${escapeHtml(expectedQty)}" oninput="recalculateBomFinancials()" aria-label="Expected output quantity">
+            </td>
+            <td>
+                <div class="bom-uom-cell-wrap">
+                    <select class="out-uom-select" data-uom-select data-uom-placeholder="UOM" aria-label="Output UOM">
+                        <option value="${escapeHtml(selectedUom)}" selected>${escapeHtml(selectedUom)}</option>
+                    </select>
+                    <span class="bom-uom-warn-badge" hidden>
+                        <i class="ph ph-warning" aria-hidden="true"></i>
+                        <span>No link</span>
+                    </span>
+                </div>
+            </td>
+            <td>
+                <input type="number" step="0.5" min="0" max="100" class="bom-input bom-input-sm bom-input-num out-alloc-input" value="${allocPct}" oninput="recalculateBomFinancials()" aria-label="Cost allocation percentage" ${role === 'QUALITY_GRADE' ? 'disabled' : ''}>
+            </td>
+            <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums;">
+                <span class="out-unit-cost">${formatPHP(0)}</span>
+            </td>
+            <td style="text-align: center;">
+                <button type="button" class="bom-icon-action-btn is-danger" onclick="removeBomRow('${rowId}')" title="Remove output">
+                    <i class="ph ph-trash" aria-hidden="true"></i>
+                </button>
+            </td>
+        `;
+
+        dom.outputContainer.appendChild(tr);
+
+        const uomSel = tr.querySelector('.out-uom-select');
+        mountBomUomSelect(uomSel, selectedUom, (newUom) => onOutputUomChanged(rowId, newUom, true));
+        if (hasItem) {
+            applyWarnBadge(tr.querySelector('.bom-uom-warn-badge'), checkUomConversionLink(selectedUom, baseUom, tr.dataset.itemName, false));
+        }
+        recalculateBomFinancials();
+    };
+
+    window.onOutputRoleChanged = function (rowId) {
+        const row = document.getElementById(rowId);
+        if (!row) return;
+        const role = row.querySelector('.out-role-select')?.value || 'BY_PRODUCT';
+        const allocInput = row.querySelector('.out-alloc-input');
+        const qtyInput = row.querySelector('.out-qty-input');
+
+        if (role === 'QUALITY_GRADE') {
+            if (allocInput) {
+                allocInput.value = '0';
+                allocInput.disabled = true;
+            }
+            if (qtyInput && dom.batchYield) {
+                qtyInput.value = dom.batchYield.value || '1';
+            }
+        } else if (role === 'CO_PRODUCT') {
+            if (allocInput) {
+                allocInput.disabled = false;
+                if (Number(allocInput.value) === 0) allocInput.value = '25';
+            }
+        } else {
+            if (allocInput) {
+                allocInput.disabled = false;
+                allocInput.value = '0';
+            }
+        }
+        recalculateBomFinancials();
+    };
+
+    window.removeBomRow = function (rowId) {
         const el = document.getElementById(rowId);
         if (el) {
             el.remove();
-            recalculateDrawerBomFinancials();
+            recalculateBomFinancials();
         }
     };
 
-    window.handleIngredientChange = function(rowId, userChanged = false) {
-        const row = document.getElementById(rowId);
-        if (!row) return;
-        const sel = row.querySelector('.ing-product-select');
-        const unitBadge = row.querySelector('.ing-unit-badge');
-        const costInput = row.querySelector('.ing-cost-input');
-        const opt = sel ? sel.selectedOptions[0] : null;
-        if (opt) {
-            if (unitBadge) {
-                unitBadge.textContent = opt.getAttribute('data-unit') || 'pc';
-            }
-            if (costInput && userChanged) {
-                costInput.value = parseFloat(opt.getAttribute('data-cost')) || 0;
-            }
-        }
-        recalculateDrawerBomFinancials();
-    };
-
-    // Live Financial Radar Recalculation
-    window.recalculateDrawerBomFinancials = function() {
-        const rows = bomIngredientRowsContainer.querySelectorAll('.bom-builder-item-row');
+    // =========================================================================
+    // 7. LIVE FINANCIAL RADAR & COST ALLOCATION ENGINE
+    // =========================================================================
+    window.recalculateBomFinancials = function () {
         let totalRawCost = 0;
+        let hasUomWarning = false;
 
-        rows.forEach(row => {
-            const qtyInput = row.querySelector('.ing-qty-input');
-            const costInput = row.querySelector('.ing-cost-input');
-            const subtotalEl = row.querySelector('.ing-subtotal-val');
+        // Check Primary Yield UOM link
+        const pId = Number(dom.primaryItemId?.value || 0);
+        const primaryProd = window.BomStore.productById.get(pId);
+        if (primaryProd && dom.yieldUom) {
+            const yCheck = checkUomConversionLink(dom.yieldUom.value, primaryProd.uom, primaryProd.name, false);
+            applyWarnBadge(dom.yieldUomWarn, yCheck);
+            if (!yCheck.linked) hasUomWarning = true;
+        }
 
-            const qty = parseFloat(qtyInput ? qtyInput.value : 0) || 0;
-            const unitCost = parseFloat(costInput ? costInput.value : 0) || 0;
-            const extCost = qty * unitCost;
+        // Compute ingredient rows (View-Only unit cost derived live from Item Master + UOM ratio)
+        if (dom.ingredientContainer) {
+            dom.ingredientContainer.querySelectorAll('tr').forEach(row => {
+                const qty = Math.max(0, parseFloat(row.querySelector('.ing-qty-input')?.value) || 0);
+                const wastePct = Math.max(0, Math.min(100, parseFloat(row.querySelector('.ing-waste-input')?.value) || 0));
+                const liveProd = row.dataset.itemId ? window.BomStore.productById.get(Number(row.dataset.itemId)) : null;
+                if (liveProd) {
+                    row.dataset.baseCost = String(Number(liveProd.cost_price || 0));
+                    row.dataset.baseUom = String(liveProd.uom || row.dataset.baseUom || 'PCS').toUpperCase();
+                    row.dataset.itemName = String(liveProd.name || row.dataset.itemName || '');
+                }
+                const baseCost = Math.max(0, parseFloat(row.dataset.baseCost) || 0);
+                const selectedUom = String(row.querySelector('.ing-uom-select')?.value || '').toUpperCase();
+                const baseUom = String(row.dataset.baseUom || '').toUpperCase();
 
-            if (subtotalEl) {
-                subtotalEl.textContent = formatPHP(extCost);
-            }
-            totalRawCost += extCost;
-        });
+                let factor = 1;
+                let linkCheck = { linked: true, factor: 1, reason: '' };
+                if (row.dataset.itemId) {
+                    linkCheck = checkUomConversionLink(selectedUom, baseUom, row.dataset.itemName, false);
+                    applyWarnBadge(row.querySelector('.bom-uom-warn-badge'), linkCheck);
+                    factor = linkCheck.factor;
+                    if (!linkCheck.linked) hasUomWarning = true;
+                }
 
-        const yieldVal = Math.max(0.0001, parseFloat(bomBatchYield.value) || 1);
-        const unitRecipeCost = totalRawCost / yieldVal;
+                const convertedUnitCost = baseCost * factor;
+                const costBox = row.querySelector('.bom-readonly-cost');
+                const costValEl = row.querySelector('.ing-unit-cost-display');
+                const costUomEl = row.querySelector('.ing-unit-cost-uom');
+                if (costValEl) costValEl.textContent = formatUnitCostPHP(convertedUnitCost);
+                if (costUomEl) costUomEl.textContent = `/ ${selectedUom || baseUom || 'PCS'}`;
+                if (costBox && row.dataset.itemId) {
+                    costBox.title = linkCheck.linked && selectedUom && baseUom && selectedUom !== baseUom
+                        ? `View-only: ${formatPHP(baseCost)} / ${baseUom} \u2192 ${formatUnitCostPHP(convertedUnitCost)} / ${selectedUom}`
+                        : `View-only: ${formatPHP(baseCost)} / ${baseUom || selectedUom || 'PCS'} (Item Master)`;
+                }
 
-        // Parse selling price safely without NaN spikes
-        const rawSelling = (bomSellingPrice.value !== undefined && bomSellingPrice.value !== null) ? String(bomSellingPrice.value).trim() : '';
-        const sellingPrice = (rawSelling === '') ? 0 : (parseFloat(rawSelling) || 0);
+                const lineTotal = qty * (1 + wastePct / 100) * convertedUnitCost;
+                const totalSpan = row.querySelector('.ing-line-total');
+                if (totalSpan) totalSpan.textContent = formatPHP(lineTotal);
+                totalRawCost += lineTotal;
+            });
+        }
 
-        const profit = sellingPrice - unitRecipeCost;
+        const labor = Math.max(0, parseFloat(dom.laborCost?.value) || 0);
+        const overhead = Math.max(0, parseFloat(dom.overheadCost?.value) || 0);
+        const totalBatchCost = totalRawCost + labor + overhead;
+        const yieldQty = Math.max(0.0001, parseFloat(dom.batchYield?.value) || 1);
 
-        // Stable Margin % calculation
+        // Compute Co-Product / By-Product allocation %
+        let otherAllocPct = 0;
+        const qualityGrades = [];
+        const byProducts = [];
+
+        if (dom.outputContainer) {
+            dom.outputContainer.querySelectorAll('tr').forEach(row => {
+                const role = row.querySelector('.out-role-select')?.value || 'BY_PRODUCT';
+                const allocInput = row.querySelector('.out-alloc-input');
+                const allocPct = (role === 'CO_PRODUCT' || role === 'BY_PRODUCT')
+                    ? Math.max(0, Math.min(100, parseFloat(allocInput?.value) || 0))
+                    : 0;
+                otherAllocPct += allocPct;
+
+                const selectedUom = row.querySelector('.out-uom-select')?.value || '';
+                const baseUom = row.dataset.baseUom || '';
+                if (row.dataset.itemId) {
+                    const linkCheck = checkUomConversionLink(selectedUom, baseUom, row.dataset.itemName, false);
+                    applyWarnBadge(row.querySelector('.bom-uom-warn-badge'), linkCheck);
+                    if (!linkCheck.linked) hasUomWarning = true;
+                }
+            });
+        }
+
+        const clampedOther = Math.min(100, otherAllocPct);
+        const primaryAllocPct = Math.max(0, 100 - clampedOther);
+        const primaryBatchCost = totalBatchCost * (primaryAllocPct / 100);
+        const primaryUnitCost = primaryBatchCost / yieldQty;
+
+        // Update each output row estimated unit cost display
+        if (dom.outputContainer) {
+            dom.outputContainer.querySelectorAll('tr').forEach(row => {
+                const role = row.querySelector('.out-role-select')?.value || 'BY_PRODUCT';
+                const expQty = Math.max(0.0001, parseFloat(row.querySelector('.out-qty-input')?.value) || 1);
+                const allocPct = Math.max(0, Math.min(100, parseFloat(row.querySelector('.out-alloc-input')?.value) || 0));
+                const costEl = row.querySelector('.out-unit-cost');
+                const name = row.dataset.itemName || 'Unselected item';
+
+                if (role === 'QUALITY_GRADE') {
+                    if (costEl) costEl.textContent = formatPHP(primaryUnitCost);
+                    if (row.dataset.itemId) qualityGrades.push(name);
+                } else {
+                    const rowUnitCost = (totalBatchCost * (allocPct / 100)) / expQty;
+                    if (costEl) costEl.textContent = formatPHP(rowUnitCost);
+                    if (row.dataset.itemId) byProducts.push(name);
+                }
+            });
+        }
+
+        window.BomStore.hasAnyUomWarning = hasUomWarning;
+
+        const sellingPrice = Math.max(0, parseFloat(dom.sellingPrice?.value) || 0);
+        const profit = sellingPrice - primaryUnitCost;
         let marginPct = 0;
         if (sellingPrice > 0) {
             marginPct = (profit / sellingPrice) * 100;
-        } else if (unitRecipeCost > 0) {
+        } else if (primaryUnitCost > 0) {
             marginPct = -100;
-        } else {
-            marginPct = 0;
         }
 
-        const totalCostEl = document.getElementById('radarTotalCost');
+        // Update Radar UI
+        const setEl = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+        setEl('radarRawCost', formatPHP(totalRawCost));
+        setEl('radarBatchCost', formatPHP(totalBatchCost));
+        setEl('radarTotalCost', formatPHP(primaryUnitCost));
+        setEl('radarSellingPrice', formatPHP(sellingPrice));
+
         const grossProfitEl = document.getElementById('radarGrossProfit');
         const profitMarginEl = document.getElementById('radarProfitMargin');
+        const healthTag = document.getElementById('radarHealthTag');
         const banner = document.getElementById('radarBanner');
         const bannerIcon = document.getElementById('radarBannerIcon');
         const bannerText = document.getElementById('radarBannerText');
-        const healthTag = document.getElementById('radarHealthTag');
 
-        if (totalCostEl) totalCostEl.textContent = formatPHP(unitRecipeCost);
         if (grossProfitEl) grossProfitEl.textContent = (profit >= 0 ? '+' : '') + formatPHP(profit);
         if (profitMarginEl) profitMarginEl.textContent = `${marginPct >= 0 ? '+' : ''}${marginPct.toFixed(1)}%`;
 
-        if (rawSelling === '' || sellingPrice === 0) {
-            // Neutral state while typing or empty
-            if (grossProfitEl) grossProfitEl.style.color = 'var(--bom-text-muted)';
-            if (profitMarginEl) {
-                profitMarginEl.style.color = 'var(--bom-text-muted)';
-                profitMarginEl.textContent = '0.0%';
+        // Allocation bar
+        setEl('radarAllocLabel', `${primaryAllocPct.toFixed(0)}% Primary${otherAllocPct > 0 ? ` / ${otherAllocPct.toFixed(0)}% Split` : ''}`);
+        const barPrimary = document.getElementById('radarAllocPrimaryBar');
+        const barOther = document.getElementById('radarAllocOtherBar');
+        if (barPrimary) barPrimary.style.width = `${primaryAllocPct}%`;
+        if (barOther) barOther.style.width = `${clampedOther}%`;
+
+        const gradesSummaryEl = document.getElementById('radarGradesSummary');
+        if (gradesSummaryEl) {
+            const notes = [];
+            if (qualityGrades.length > 0) {
+                notes.push(`Shared-recipe grade(s): ${qualityGrades.join(', ')}`);
             }
+            if (byProducts.length > 0) {
+                notes.push(`Co/By-product(s): ${byProducts.join(', ')}`);
+            }
+            gradesSummaryEl.textContent = notes.join(' \u2022 ');
+        }
+
+        if (otherAllocPct > 100) {
+            if (healthTag) {
+                healthTag.className = 'bom-profit-pill unprofitable';
+                healthTag.textContent = 'Alloc > 100%';
+            }
+            if (banner) banner.className = 'bom-radar-banner is-deficit';
+            if (bannerIcon) bannerIcon.className = 'ph ph-warning-circle';
+            if (bannerText) bannerText.textContent = `Co-Product / By-Product allocation sums to ${otherAllocPct.toFixed(1)}%, exceeding 100%.`;
+        } else if (sellingPrice === 0) {
+            if (grossProfitEl) grossProfitEl.style.color = '#64748b';
+            if (profitMarginEl) profitMarginEl.style.color = '#64748b';
             if (healthTag) {
                 healthTag.className = 'bom-profit-pill';
                 healthTag.style.background = '#e2e8f0';
                 healthTag.style.color = '#475569';
-                healthTag.textContent = 'Enter Price';
+                healthTag.textContent = 'No Price';
             }
             if (banner) banner.className = 'bom-radar-banner is-neutral';
             if (bannerIcon) bannerIcon.className = 'ph ph-info';
-            if (bannerText) bannerText.textContent = `Set Selling Price (PHP) above. Total raw recipe cost is ${formatPHP(unitRecipeCost)} per unit.`;
+            if (bannerText) bannerText.textContent = `Unit recipe cost is ${formatPHP(primaryUnitCost)}. Set a selling price in Item Master or Optional Parameters.`;
         } else if (profit >= 0 && marginPct >= 20) {
-            // Gaining Profit
-            if (grossProfitEl) grossProfitEl.style.color = 'var(--bom-success)';
-            if (profitMarginEl) profitMarginEl.style.color = 'var(--bom-success)';
+            if (grossProfitEl) grossProfitEl.style.color = '#059669';
+            if (profitMarginEl) profitMarginEl.style.color = '#059669';
             if (healthTag) {
                 healthTag.className = 'bom-profit-pill profitable';
                 healthTag.style.background = '';
                 healthTag.style.color = '';
-                healthTag.textContent = 'Gaining Profit';
+                healthTag.textContent = 'Healthy Margin';
             }
             if (banner) banner.className = 'bom-radar-banner is-profit';
             if (bannerIcon) bannerIcon.className = 'ph ph-trend-up';
-            if (bannerText) bannerText.textContent = `Gaining Profit: You earn ${formatPHP(profit)} (${marginPct.toFixed(1)}%) per unit sold!`;
-        } else if (profit >= 0 && marginPct < 20) {
-            // Low Margin
-            if (grossProfitEl) grossProfitEl.style.color = 'var(--bom-warning)';
-            if (profitMarginEl) profitMarginEl.style.color = 'var(--bom-warning)';
+            if (bannerText) bannerText.textContent = `Profitable: Earning ${formatPHP(profit)} (${marginPct.toFixed(1)}%) per unit.`;
+        } else if (profit >= 0) {
+            if (grossProfitEl) grossProfitEl.style.color = '#d97706';
+            if (profitMarginEl) profitMarginEl.style.color = '#d97706';
             if (healthTag) {
                 healthTag.className = 'bom-profit-pill low-margin';
                 healthTag.style.background = '';
@@ -997,11 +1063,10 @@
             }
             if (banner) banner.className = 'bom-radar-banner is-warning';
             if (bannerIcon) bannerIcon.className = 'ph ph-warning';
-            if (bannerText) bannerText.textContent = `Low Margin Warning: Profit is only ${formatPHP(profit)} (${marginPct.toFixed(1)}%). Review component costs or pricing.`;
+            if (bannerText) bannerText.textContent = `Tight Margin: Only ${formatPHP(profit)} (${marginPct.toFixed(1)}%) per unit.`;
         } else {
-            // Deficit
-            if (grossProfitEl) grossProfitEl.style.color = 'var(--bom-danger)';
-            if (profitMarginEl) profitMarginEl.style.color = 'var(--bom-danger)';
+            if (grossProfitEl) grossProfitEl.style.color = '#dc2626';
+            if (profitMarginEl) profitMarginEl.style.color = '#dc2626';
             if (healthTag) {
                 healthTag.className = 'bom-profit-pill unprofitable';
                 healthTag.style.background = '';
@@ -1010,242 +1075,581 @@
             }
             if (banner) banner.className = 'bom-radar-banner is-deficit';
             if (bannerIcon) bannerIcon.className = 'ph ph-warning-circle';
-            if (bannerText) bannerText.textContent = `Deficit Warning: Raw material cost (${formatPHP(unitRecipeCost)}) exceeds selling price (${formatPHP(sellingPrice)}) by ${formatPHP(Math.abs(profit))}!`;
+            if (bannerText) bannerText.textContent = `Deficit: Cost (${formatPHP(primaryUnitCost)}) exceeds price (${formatPHP(sellingPrice)}).`;
+        }
+
+        if (dom.footerStatusText) {
+            dom.footerStatusText.textContent = hasUomWarning
+                ? 'Notice: One or more UOMs have no direct conversion link (1:1 fallback applied). You can still save.'
+                : 'Ready to save BOM configuration to database.';
         }
     };
 
     // =========================================================================
-    // SAVE BOM & COMMITTED ITEM MASTER MUTATION
+    // 8. DIRECTORY RENDERING & KPI UPDATES
     // =========================================================================
-    window.handleSaveBom = function(e) {
-        e.preventDefault();
+    function updateKpis(allBoms) {
+        const total = allBoms.length;
+        let marginSum = 0;
+        let pricedCount = 0;
+        let multiOutputCount = 0;
+        let alertCount = 0;
 
-        const rows = bomIngredientRowsContainer.querySelectorAll('.bom-builder-item-row');
-        if (rows.length === 0) {
-            alert('Please add at least one raw material / ingredient to the recipe.');
+        allBoms.forEach(b => {
+            const sp = Number(b.selling_price || 0);
+            const margin = Number(b.margin_percentage || 0);
+            if (sp > 0) {
+                marginSum += margin;
+                pricedCount++;
+            }
+            if (Array.isArray(b.outputs) && b.outputs.length > 0) {
+                multiOutputCount++;
+            }
+            if (b.has_uom_warning || (sp > 0 && margin < 20)) {
+                alertCount++;
+            }
+        });
+
+        const avgMargin = pricedCount > 0 ? (marginSum / pricedCount) : 0;
+
+        const setEl = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+        setEl('kpiTotalBoms', String(total));
+        setEl('kpiAvgMargin', `${avgMargin.toFixed(1)}%`);
+        setEl('kpiMultiOutputBoms', String(multiOutputCount));
+        setEl('kpiAlertCount', String(alertCount));
+        if (dom.tabDirCount) dom.tabDirCount.textContent = String(total);
+
+        document.getElementById('kpiCardTotal')?.classList.toggle('is-active-filter', window.BomStore.statusFilter === 'ALL');
+        document.getElementById('kpiCardMargin')?.classList.toggle('is-active-filter', window.BomStore.statusFilter === 'HEALTHY');
+        document.getElementById('kpiCardMulti')?.classList.toggle('is-active-filter', window.BomStore.statusFilter === 'MULTI_OUTPUT');
+        document.getElementById('kpiCardAlerts')?.classList.toggle('is-active-filter', window.BomStore.statusFilter === 'ALERT');
+    }
+
+    window.renderBomDirectory = function () {
+        if (!dom.tbody) return;
+        const boms = window.BomStore.boms || [];
+        updateKpis(boms);
+
+        const q = String(window.BomStore.searchQuery || '').trim().toLowerCase();
+        const catFilter = window.BomStore.categoryFilter || 'ALL';
+        const statusFilter = window.BomStore.statusFilter || 'ALL';
+
+        const filtered = boms.filter(b => {
+            if (catFilter !== 'ALL' && b.category !== catFilter) return false;
+
+            const sp = Number(b.selling_price || 0);
+            const margin = Number(b.margin_percentage || 0);
+            const hasOutputs = Array.isArray(b.outputs) && b.outputs.length > 0;
+            const hasAlert = Boolean(b.has_uom_warning) || (sp > 0 && margin < 20);
+
+            if (statusFilter === 'HEALTHY' && !(sp > 0 && margin >= 20)) return false;
+            if (statusFilter === 'MULTI_OUTPUT' && !hasOutputs) return false;
+            if (statusFilter === 'ALERT' && !hasAlert) return false;
+
+            if (!q) return true;
+            const hay = [
+                b.item_name,
+                b.sku,
+                b.bom_code,
+                b.category,
+                ...(b.outputs || []).map(o => `${o.name} ${o.sku}`),
+            ].join(' ').toLowerCase();
+            return hay.includes(q);
+        });
+
+        if (dom.countPill) {
+            dom.countPill.textContent = `${filtered.length} ${filtered.length === 1 ? 'recipe' : 'recipes'}`;
+        }
+
+        if (filtered.length === 0) {
+            dom.tbody.innerHTML = `
+                <tr>
+                    <td colspan="8" style="text-align: center; padding: 38px 18px; color: #64748b;">
+                        <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+                            <i class="ph ph-cooking-pot" style="font-size: 30px; color: #94a3b8;" aria-hidden="true"></i>
+                            <div style="font-size: 14px; font-weight: 700; color: #0f172a;">No BOM configurations found</div>
+                            <div style="font-size: 12.5px; max-width: 380px;">
+                                Click <strong>New BOM</strong> to create a recipe blueprint for your finished goods, quality grades, or by-products.
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        let html = '';
+        filtered.forEach(bom => {
+            const isExpanded = window.BomStore.expandedBomIds.has(Number(bom.id));
+            const sp = Number(bom.selling_price || 0);
+            const uc = Number(bom.unit_cost || 0);
+            const margin = Number(bom.margin_percentage || 0);
+            const outputs = Array.isArray(bom.outputs) ? bom.outputs : [];
+            const gradeCount = outputs.filter(o => o.output_type === 'QUALITY_GRADE').length;
+            const byProdCount = outputs.filter(o => o.output_type !== 'QUALITY_GRADE').length;
+
+            let marginPill = '';
+            if (sp === 0) {
+                marginPill = `<span class="bom-profit-pill" style="background: #f1f5f9; color: #475569;">No Price</span>`;
+            } else if (margin >= 20) {
+                marginPill = `<span class="bom-profit-pill profitable">+${margin.toFixed(1)}% Healthy</span>`;
+            } else if (margin >= 0) {
+                marginPill = `<span class="bom-profit-pill low-margin">+${margin.toFixed(1)}% Low</span>`;
+            } else {
+                marginPill = `<span class="bom-profit-pill unprofitable">${margin.toFixed(1)}% Deficit</span>`;
+            }
+
+            const uomBadge = bom.has_uom_warning
+                ? `<span class="bom-uom-warn-badge" title="Contains unlinked UOM conversion (1:1 fallback)"><i class="ph ph-warning" aria-hidden="true"></i> UOM Link</span>`
+                : '';
+
+            html += `
+                <tr class="bom-row">
+                    <td>
+                        <button type="button" class="bom-expand-btn ${isExpanded ? 'is-expanded' : ''}" onclick="toggleBomBreakdown(${bom.id})" title="Toggle breakdown">
+                            <i class="ph ph-caret-down" aria-hidden="true"></i>
+                        </button>
+                    </td>
+                    <td>
+                        <div class="bom-product-title-group">
+                            <div class="bom-product-icon"><i class="ph ph-cooking-pot" aria-hidden="true"></i></div>
+                            <div style="min-width: 0;">
+                                <div class="bom-product-name" title="${escapeHtml(bom.item_name)}">${escapeHtml(bom.item_name)}</div>
+                                <div class="bom-product-meta">
+                                    <span class="bom-product-sku">${escapeHtml(bom.sku)}</span>
+                                    <span class="bom-product-sku">${escapeHtml(bom.bom_code)}</span>
+                                    ${gradeCount > 0 ? `<span class="bom-role-pill is-grade">+${gradeCount} Grade${gradeCount > 1 ? 's' : ''}</span>` : ''}
+                                    ${byProdCount > 0 ? `<span class="bom-role-pill is-byproduct">+${byProdCount} Output${byProdCount > 1 ? 's' : ''}</span>` : ''}
+                                    ${uomBadge}
+                                </div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>${escapeHtml(bom.category || 'House Recipe')}</td>
+                    <td><strong>${formatQty(bom.yield_quantity || 1)}</strong> ${escapeHtml(bom.uom || 'PCS')}</td>
+                    <td class="td-right"><strong>${formatPHP(uc)}</strong></td>
+                    <td class="td-right">${formatPHP(sp)}</td>
+                    <td>${marginPill}</td>
+                    <td class="td-right">
+                        <div class="bom-row-actions">
+                            <button type="button" class="bom-icon-action-btn" onclick="openBomConfigure(${bom.id})" title="Configure BOM">
+                                <i class="ph ph-sliders-horizontal" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="bom-icon-action-btn" onclick="cloneBomToProduct(${bom.id})" title="Clone recipe to another product">
+                                <i class="ph ph-copy" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="bom-icon-action-btn is-danger" onclick="handleDeleteBom(${bom.id})" title="Delete BOM">
+                                <i class="ph ph-trash" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                <tr class="bom-breakdown-row ${isExpanded ? '' : 'is-hidden'}">
+                    <td colspan="8" style="padding: 0;">
+                        <div class="bom-breakdown-box">
+                            <div>
+                                <div class="bom-breakdown-header">
+                                    <span class="bom-breakdown-title"><i class="ph ph-flask" aria-hidden="true"></i> Raw Materials (${(bom.ingredients || []).length})</span>
+                                    <span style="font-size: 11.5px; color: #64748b;">Batch Cost: <strong>${formatPHP(bom.total_cost || 0)}</strong> (Labor: ${formatPHP(bom.labor_cost || 0)} + Overhead: ${formatPHP(bom.overhead_cost || 0)})</span>
+                                </div>
+                                <table class="bom-subtable">
+                                    <thead>
+                                        <tr>
+                                            <th>Ingredient</th>
+                                            <th>SKU</th>
+                                            <th>Qty</th>
+                                            <th>UOM</th>
+                                            <th>Waste %</th>
+                                            <th style="text-align: right;">Unit Cost</th>
+                                            <th style="text-align: right;">Line Cost</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${(bom.ingredients || []).map(ing => `
+                                            <tr>
+                                                <td><strong>${escapeHtml(ing.name)}</strong></td>
+                                                <td><code>${escapeHtml(ing.sku)}</code></td>
+                                                <td>${formatQty(ing.quantity)}</td>
+                                                <td>${escapeHtml(ing.uom)}</td>
+                                                <td>${Number(ing.waste_percentage || 0).toFixed(1)}%</td>
+                                                <td style="text-align: right;">${formatUnitCostPHP(ing.unit_cost)} <span style="color:#64748b;font-size:10.5px;">/${escapeHtml(ing.uom)}</span></td>
+                                                <td style="text-align: right;"><strong>${formatPHP(ing.total_cost)}</strong></td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                            ${outputs.length > 0 ? `
+                                <div>
+                                    <div class="bom-breakdown-header">
+                                        <span class="bom-breakdown-title"><i class="ph ph-git-branch" aria-hidden="true"></i> Linked Quality Grades, Co-Products &amp; By-Products (${outputs.length})</span>
+                                    </div>
+                                    <table class="bom-subtable">
+                                        <thead>
+                                            <tr>
+                                                <th>Role</th>
+                                                <th>Output Item</th>
+                                                <th>SKU</th>
+                                                <th>Expected Qty</th>
+                                                <th>UOM</th>
+                                                <th style="text-align: right;">Cost Rule</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${outputs.map(out => {
+                                                const rolePill = out.output_type === 'QUALITY_GRADE'
+                                                    ? `<span class="bom-role-pill is-grade">Quality Grade (Same Recipe)</span>`
+                                                    : (out.output_type === 'CO_PRODUCT'
+                                                        ? `<span class="bom-role-pill is-coproduct">Co-Product</span>`
+                                                        : `<span class="bom-role-pill is-byproduct">By-Product</span>`);
+                                                const ruleText = out.output_type === 'QUALITY_GRADE'
+                                                    ? `Same Unit Cost (${formatPHP(uc)})`
+                                                    : `${Number(out.cost_allocation_pct || 0).toFixed(1)}% Batch Cost`;
+                                                return `
+                                                    <tr>
+                                                        <td>${rolePill}</td>
+                                                        <td><strong>${escapeHtml(out.name)}</strong></td>
+                                                        <td><code>${escapeHtml(out.sku)}</code></td>
+                                                        <td>${formatQty(out.expected_quantity)}</td>
+                                                        <td>${escapeHtml(out.uom)}</td>
+                                                        <td style="text-align: right;">${ruleText}</td>
+                                                    </tr>
+                                                `;
+                                            }).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </td>
+                </tr>
+            `;
+        });
+
+        dom.tbody.innerHTML = html;
+    };
+
+    window.toggleBomBreakdown = function (bomId) {
+        const id = Number(bomId);
+        if (window.BomStore.expandedBomIds.has(id)) {
+            window.BomStore.expandedBomIds.delete(id);
+        } else {
+            window.BomStore.expandedBomIds.add(id);
+        }
+        renderBomDirectory();
+    };
+
+    window.toggleAllBomBreakdowns = function () {
+        const allIds = window.BomStore.boms.map(b => Number(b.id));
+        const anyCollapsed = allIds.some(id => !window.BomStore.expandedBomIds.has(id));
+        const icon = document.getElementById('iconExpandAllBoms');
+        const label = document.getElementById('textExpandAllBoms');
+
+        if (anyCollapsed) {
+            allIds.forEach(id => window.BomStore.expandedBomIds.add(id));
+            if (icon) icon.className = 'ph ph-arrows-in-line-vertical';
+            if (label) label.textContent = 'Collapse All';
+        } else {
+            window.BomStore.expandedBomIds.clear();
+            if (icon) icon.className = 'ph ph-arrows-out-line-vertical';
+            if (label) label.textContent = 'Expand All';
+        }
+        renderBomDirectory();
+    };
+
+    window.handleBomCategoryFilter = function (val) {
+        window.BomStore.categoryFilter = val || 'ALL';
+        renderBomDirectory();
+    };
+
+    window.handleBomStatusFilter = function (val) {
+        window.BomStore.statusFilter = val || 'ALL';
+        if (dom.statusFilter && dom.statusFilter.value !== window.BomStore.statusFilter) {
+            dom.statusFilter.value = window.BomStore.statusFilter;
+        }
+        renderBomDirectory();
+    };
+
+    // =========================================================================
+    // 9. ASYNC DB SAVE & DELETE (Pessimistic Locking)
+    // =========================================================================
+    window.handleSaveBom = async function (event) {
+        event.preventDefault();
+
+        const finishedItemId = Number(dom.primaryItemId?.value || 0);
+        if (!finishedItemId) {
+            showBomToast('Please select a Finished Product using the Item Picker.', 'error');
+            dom.primaryItemTrigger?.focus();
+            return;
+        }
+
+        const yieldQty = parseFloat(dom.batchYield?.value);
+        if (!yieldQty || yieldQty <= 0) {
+            showBomToast('Batch Yield Qty must be greater than 0.', 'error');
+            dom.batchYield?.focus();
             return;
         }
 
         const ingredients = [];
-        let totalRawCost = 0;
+        let invalidIngredient = false;
+        dom.ingredientContainer?.querySelectorAll('tr').forEach(row => {
+            const rawItemId = Number(row.dataset.itemId || 0);
+            const qty = parseFloat(row.querySelector('.ing-qty-input')?.value);
+            const uom = String(row.querySelector('.ing-uom-select')?.value || 'PCS').toUpperCase();
+            const wastePct = parseFloat(row.querySelector('.ing-waste-input')?.value) || 0;
 
-        rows.forEach(row => {
-            const sel = row.querySelector('.ing-product-select');
-            const qtyInput = row.querySelector('.ing-qty-input');
-            const costInput = row.querySelector('.ing-cost-input');
-            const opt = sel ? sel.selectedOptions[0] : null;
-            if (opt && qtyInput) {
-                const pId = Number(opt.value);
-                const p = window.AppStore.products.find(item => item.id === pId);
-                const qty = parseFloat(qtyInput.value) || 1;
-                const unitCost = parseFloat(costInput ? costInput.value : opt.getAttribute('data-cost')) || 0;
-                const unit = opt.getAttribute('data-unit') || 'pc';
-
-                ingredients.push({
-                    rawSku: opt.getAttribute('data-sku') || (p ? p.sku : 'RAW'),
-                    name: p ? p.name : (opt.text.split('(')[0].trim() || 'Ingredient'),
-                    qty: qty,
-                    unit: unit,
-                    unitCost: unitCost
-                });
-                totalRawCost += (qty * unitCost);
-            }
-        });
-
-        const yieldVal = Math.max(0.0001, parseFloat(bomBatchYield.value) || 1);
-        const unitBomCost = totalRawCost / yieldVal;
-        const sellingPrice = parseFloat(bomSellingPrice.value) || 0;
-        const trackPhysicalStock = document.getElementById('bomTrackPhysicalStock').checked;
-        const explodeBomOnSale = document.getElementById('bomExplodeBomOnSale').checked;
-
-        let targetProduct = null;
-
-        const currentUser = {
-            name: 'John Abiguero',
-            email: 'jabiguero@dorothydiaz.internal',
-            role: 'Lead Inventory Admin'
-        };
-
-        if (currentDrawerMode === 'new_product') {
-            // Create New Product directly into Item Master
-            const newSku = newProdSku.value.trim() || ('PRD-' + Math.floor(1000 + Math.random() * 9000));
-            const newName = newProdName.value.trim();
-            if (!newName) {
-                alert('Please enter a product name.');
+            if (!rawItemId || !qty || qty <= 0) {
+                invalidIngredient = true;
                 return;
             }
+            ingredients.push({
+                raw_item_id: rawItemId,
+                quantity: qty,
+                uom,
+                waste_percentage: wastePct,
+            });
+        });
 
-            targetProduct = {
-                id: Date.now(),
-                sku: newSku,
-                name: newName,
-                category: newProdCategory.value || 'Beverages',
-                subcategory: 'House Recipe',
-                unit: newProdUom.value || 'Piece',
-                packSize: newProdPackSize.value.trim() || '1 serving',
-                costPrice: unitBomCost,
-                sellingPrice: sellingPrice,
-                taxRate: '12% VAT',
-                supplier: 'In-House Production (BOM)',
-                allergens: [],
-                isActive: true,
-                trackPhysicalStock: trackPhysicalStock,
-                trackStock: trackPhysicalStock,
-                explodeBomOnSale: explodeBomOnSale,
-                hasBom: explodeBomOnSale,
-                canBeSold: true,
-                canBePurchased: false,
-                reorderPoint: 10,
-                targetStock: 50,
-                branches: [
-                    { name: 'Power Mac Center - Main HQ', onHand: 0, reserved: 0, reorder: 10 }
-                ],
-                ledger: [
-                    { ref: 'BOM-INIT', type: 'Recipe Created', qty: '+0', balance: 0 }
-                ]
-            };
-
-            const initialLog = createAuditEntry(currentUser, 'CREATED', `Initial BOM recipe and catalog registration for "${targetProduct.name}"`, [
-                { field: 'Product Name', oldValue: '—', newValue: targetProduct.name },
-                { field: 'SKU Code', oldValue: '—', newValue: targetProduct.sku },
-                { field: 'Category', oldValue: '—', newValue: targetProduct.category },
-                { field: 'Batch Yield', oldValue: '—', newValue: `${yieldVal} ${targetProduct.unit}` },
-                { field: 'Calculated Unit Cost', oldValue: '—', newValue: formatPHP(unitBomCost) },
-                { field: 'Selling Price', oldValue: '—', newValue: formatPHP(sellingPrice) },
-                { field: 'Track Physical Stock', oldValue: '—', newValue: targetProduct.trackPhysicalStock ? 'Yes (Counted in Stocks Overview)' : 'No (Non-Physical / Service)' },
-                { field: 'Explode Recipe on Sale', oldValue: '—', newValue: targetProduct.explodeBomOnSale ? 'Yes (Deducts Sub-ingredients)' : 'No (Deducts Item Directly)' },
-                { field: 'Recipe Ingredients', oldValue: '—', newValue: `${ingredients.length} items (${ingredients.map(i => i.name).join(', ')})` }
-            ]);
-            targetProduct.createdAt = initialLog.formattedDate;
-            targetProduct.createdBy = `${currentUser.name} (${currentUser.role})`;
-            targetProduct.auditLogs = [initialLog];
-
-            window.AppStore.products.unshift(targetProduct);
-            showToast(`Product "${targetProduct.name}" and BOM created!`);
-        } else {
-            // Update Existing Product
-            const pId = Number(bomProductId.value || selectExistingItem.value);
-            targetProduct = window.AppStore.products.find(p => p.id === pId);
-            if (targetProduct) {
-                const existingBom = window.AppStore.boms.find(b => b.productId === targetProduct.id);
-                const changes = [];
-                const oldPrice = Number(targetProduct.sellingPrice || 0);
-                const oldCost = Number(targetProduct.costPrice || 0);
-                const oldYield = existingBom ? Number(existingBom.yield || 1) : 1;
-                const oldIngredients = (existingBom && existingBom.ingredients) ? existingBom.ingredients : [];
-
-                if (Math.abs(oldPrice - sellingPrice) > 0.009) {
-                    changes.push({ field: 'Selling Price', oldValue: formatPHP(oldPrice), newValue: formatPHP(sellingPrice) });
-                }
-                if (Math.abs(oldCost - unitBomCost) > 0.009) {
-                    changes.push({ field: 'Calculated Unit Cost', oldValue: formatPHP(oldCost), newValue: formatPHP(unitBomCost) });
-                }
-                if (Math.abs(oldYield - yieldVal) > 0.009) {
-                    changes.push({ field: 'Batch Yield', oldValue: `${oldYield} ${targetProduct.unit || 'unit(s)'}`, newValue: `${yieldVal} ${targetProduct.unit || 'unit(s)'}` });
-                }
-                if ((targetProduct.trackPhysicalStock ?? targetProduct.trackStock) !== trackPhysicalStock) {
-                    changes.push({
-                        field: 'Track Physical Stock',
-                        oldValue: (targetProduct.trackPhysicalStock ?? targetProduct.trackStock) ? 'Yes' : 'No',
-                        newValue: trackPhysicalStock ? 'Yes' : 'No'
-                    });
-                }
-                if ((targetProduct.explodeBomOnSale ?? targetProduct.hasBom) !== explodeBomOnSale) {
-                    changes.push({
-                        field: 'Explode Recipe on Sale',
-                        oldValue: (targetProduct.explodeBomOnSale ?? targetProduct.hasBom) ? 'Yes' : 'No',
-                        newValue: explodeBomOnSale ? 'Yes' : 'No'
-                    });
-                }
-                
-                const oldIngNames = oldIngredients.map(i => `${i.name} (${i.qty} ${i.unit})`).join('; ');
-                const newIngNames = ingredients.map(i => `${i.name} (${i.qty} ${i.unit})`).join('; ');
-                if (oldIngNames !== newIngNames) {
-                    changes.push({
-                        field: 'Recipe Ingredients',
-                        oldValue: oldIngNames || 'None (Unconfigured)',
-                        newValue: newIngNames
-                    });
-                }
-
-                if (changes.length > 0) {
-                    let actionType = 'BOM_MODIFIED';
-                    if (changes.some(c => c.field === 'Selling Price')) actionType = 'PRICE_CHANGE';
-                    const log = createAuditEntry(currentUser, actionType, `Updated recipe BOM (${changes.length} propert${changes.length === 1 ? 'y' : 'ies'} altered)`, changes);
-                    targetProduct.auditLogs = [log, ...(targetProduct.auditLogs || [])];
-                }
-
-                targetProduct.trackPhysicalStock = trackPhysicalStock;
-                targetProduct.trackStock = trackPhysicalStock;
-                targetProduct.explodeBomOnSale = explodeBomOnSale;
-                targetProduct.hasBom = explodeBomOnSale;
-                targetProduct.canBeSold = true;
-                targetProduct.costPrice = unitBomCost;
-                targetProduct.sellingPrice = sellingPrice;
-            }
-            showToast(`BOM recipe for "${targetProduct ? targetProduct.name : 'product'}" saved!`);
+        if (ingredients.length === 0 || invalidIngredient) {
+            showBomToast('Please select valid catalog items and quantities (> 0) for every ingredient row.', 'error');
+            return;
         }
 
-        // Commit BOM record
-        const bomPayload = {
-            productId: targetProduct.id,
-            yield: yieldVal,
-            ingredients: ingredients
+        const outputs = [];
+        let invalidOutput = false;
+        let coProductAllocSum = 0;
+        dom.outputContainer?.querySelectorAll('tr').forEach(row => {
+            const role = row.querySelector('.out-role-select')?.value || 'BY_PRODUCT';
+            const outItemId = Number(row.dataset.itemId || 0);
+            const expQty = parseFloat(row.querySelector('.out-qty-input')?.value);
+            const uom = String(row.querySelector('.out-uom-select')?.value || 'PCS').toUpperCase();
+            const allocPct = role === 'QUALITY_GRADE'
+                ? 0
+                : (parseFloat(row.querySelector('.out-alloc-input')?.value) || 0);
+
+            if (!outItemId || !expQty || expQty <= 0) {
+                invalidOutput = true;
+                return;
+            }
+            if (role === 'CO_PRODUCT') coProductAllocSum += allocPct;
+
+            outputs.push({
+                output_type: role,
+                output_item_id: outItemId,
+                expected_quantity: expQty,
+                uom,
+                cost_allocation_pct: allocPct,
+                shares_same_recipe: role === 'QUALITY_GRADE',
+            });
+        });
+
+        if (invalidOutput) {
+            showBomToast('Please select an Output Item and valid Expected Qty (> 0) for each additional output row, or remove unused rows.', 'error');
+            return;
+        }
+        if (coProductAllocSum > 100.0001) {
+            showBomToast('Co-Product Cost Allocation % cannot exceed 100%.', 'error');
+            return;
+        }
+
+        const payload = {
+            id: window.BomStore.editingBomId || null,
+            finished_item_id: finishedItemId,
+            uom: String(dom.yieldUom?.value || 'PCS').toUpperCase(),
+            yield_quantity: yieldQty,
+            labor_cost: parseFloat(dom.laborCost?.value) || 0,
+            overhead_cost: parseFloat(dom.overheadCost?.value) || 0,
+            selling_price: dom.sellingPrice?.value !== '' ? (parseFloat(dom.sellingPrice.value) || 0) : null,
+            prep_time_minutes: parseInt(dom.prepMinutes?.value, 10) || 30,
+            shelf_life_days: parseInt(dom.shelfLifeDays?.value, 10) || 7,
+            explode_on_sale: Boolean(dom.explodeOnSale?.checked),
+            instructions: dom.instructions?.value || null,
+            has_uom_warning: Boolean(window.BomStore.hasAnyUomWarning),
+            ingredients,
+            outputs,
         };
 
-        const existingBomIdx = window.AppStore.boms.findIndex(b => b.productId === targetProduct.id);
-        if (existingBomIdx !== -1) {
-            window.AppStore.boms[existingBomIdx] = bomPayload;
-        } else {
-            window.AppStore.boms.unshift(bomPayload);
+        // Pessimistic Lock
+        const origText = dom.btnSaveBomText ? dom.btnSaveBomText.textContent : 'Save BOM Configuration';
+        if (dom.btnSaveBom) dom.btnSaveBom.disabled = true;
+        if (dom.btnSaveBomText) dom.btnSaveBomText.textContent = 'Saving...';
+
+        try {
+            const resp = await fetch(cfgRoutes.save || '/inventory/api/boms', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': cfg.csrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+                body: JSON.stringify(payload),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.message || 'Failed to save BOM configuration.');
+            }
+
+            const savedBom = data.bom;
+            const existingIdx = window.BomStore.boms.findIndex(b => Number(b.id) === Number(savedBom.id));
+            if (existingIdx !== -1) {
+                window.BomStore.boms[existingIdx] = savedBom;
+            } else {
+                window.BomStore.boms.unshift(savedBom);
+            }
+            window.BomStore.expandedBomIds.add(Number(savedBom.id));
+
+            showBomToast(data.message || 'BOM configuration saved!', 'success');
+            if (window.BomStore.hasAnyUomWarning) {
+                showBomToast('Saved with unlinked UOM notice (1:1 fallback applied).', 'warning');
+            }
+
+            renderBomDirectory();
+            switchBomWorkspace('directory');
+        } catch (err) {
+            showBomToast(err.message || 'Network error saving BOM.', 'error');
+        } finally {
+            if (dom.btnSaveBom) dom.btnSaveBom.disabled = false;
+            if (dom.btnSaveBomText) dom.btnSaveBomText.textContent = origText;
         }
-
-        // Persist to localStorage for Item Master and BOM reactivity
-        localStorage.setItem('rms_inventory_products', JSON.stringify(window.AppStore.products));
-        localStorage.setItem('rms_boms', JSON.stringify(window.AppStore.boms));
-        localStorage.removeItem('rms_stocks_ledger');
-
-        // Re-render
-        window.AppStore.expandedProductIds.add(targetProduct.id);
-        renderBomView();
-        closeBomDrawer();
     };
 
-    // Keyboard Shortcuts
-    document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape' && bomDrawer.classList.contains('is-open')) {
-            closeBomDrawer();
+    window.handleDeleteBom = async function (bomId) {
+        const bom = window.BomStore.boms.find(b => Number(b.id) === Number(bomId));
+        if (!bom) return;
+        if (!window.confirm(`Delete BOM configuration "${bom.item_name}" (${bom.bom_code})?`)) {
+            return;
         }
+
+        try {
+            const base = (cfgRoutes.deleteBase || '/inventory/api/boms').replace(/\/$/, '');
+            const resp = await fetch(`${base}/${bomId}`, {
+                method: 'DELETE',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': cfg.csrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) {
+                throw new Error(data.message || 'Unable to delete BOM.');
+            }
+            window.BomStore.boms = window.BomStore.boms.filter(b => Number(b.id) !== Number(bomId));
+            window.BomStore.expandedBomIds.delete(Number(bomId));
+            renderBomDirectory();
+            showBomToast(`Deleted BOM "${bom.item_name}".`, 'success');
+        } catch (err) {
+            showBomToast(err.message || 'Failed to delete BOM.', 'error');
+        }
+    };
+
+    // =========================================================================
+    // 10. GLOBAL LISTENERS (Search, Picker Outside Click, Fixed UOM Menu, F2)
+    // =========================================================================
+    if (dom.searchInput) {
+        dom.searchInput.addEventListener('input', (e) => {
+            window.BomStore.searchQuery = e.target.value;
+            renderBomDirectory();
+        });
+    }
+
+    if (dom.pickerSearch) {
+        dom.pickerSearch.addEventListener('input', (e) => {
+            renderBomItemPickerList(e.target.value);
+        });
+        dom.pickerSearch.addEventListener('keydown', (e) => {
+            const opts = dom.pickerList?.querySelectorAll('.bom-picker-opt') || [];
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closeBomItemPicker();
+                return;
+            }
+            if (opts.length === 0) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                pickerState.focusedIndex = (pickerState.focusedIndex + 1) % opts.length;
+                opts.forEach((o, i) => o.classList.toggle('is-focused', i === pickerState.focusedIndex));
+                opts[pickerState.focusedIndex]?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                pickerState.focusedIndex = (pickerState.focusedIndex - 1 + opts.length) % opts.length;
+                opts.forEach((o, i) => o.classList.toggle('is-focused', i === pickerState.focusedIndex));
+                opts[pickerState.focusedIndex]?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const activeOpt = opts[pickerState.focusedIndex >= 0 ? pickerState.focusedIndex : 0];
+                const id = activeOpt?.getAttribute('data-item-id');
+                if (id) selectBomItemFromPicker(Number(id));
+            }
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (dom.pickerDropdown && !dom.pickerDropdown.hidden) {
+            if (!dom.pickerDropdown.contains(e.target) && !e.target.closest?.('.bom-item-picker-trigger')) {
+                closeBomItemPicker();
+            }
+        }
+    });
+
+    window.addEventListener('resize', () => closeBomItemPicker());
+    document.addEventListener('keydown', (e) => {
         if (e.key === 'F2') {
             e.preventDefault();
-            openBomDrawer('new');
+            openBomConfigure('new');
         }
     });
 
-    // Expose all functions to window for inline HTML event handlers & cross-module integration
-    Object.assign(window, {
-        openBomDrawer,
-        closeBomDrawer,
-        switchBomDrawerTab,
-        switchBomDrawerMode,
-        toggleBomBreakdown,
-        toggleAllBomBreakdowns,
-        handleBomCategoryFilter,
-        handleSelectExistingProduct,
-        addBomIngredientRow,
-        removeBomIngredientRow,
-        handleIngredientChange,
-        recalculateDrawerBomFinancials,
-        handleSaveBom,
-        renderBomView,
-        syncCategoryDropdowns,
-        calculateBomCost,
-        formatPHP,
-        showToast
+    let lastPriceSyncMs = 0;
+    async function syncLiveBomCatalogPrices() {
+        const now = Date.now();
+        if (now - lastPriceSyncMs < 3000) return;
+        lastPriceSyncMs = now;
+        try {
+            const resp = await fetch(cfgRoutes.list || '/inventory/api/boms', {
+                headers: { 'Accept': 'application/json' },
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (!data.success) return;
+
+            if (Array.isArray(data.products)) {
+                window.BomStore.products = data.products;
+                window.BomStore.productById.clear();
+                data.products.forEach(p => window.BomStore.productById.set(Number(p.id), p));
+            }
+            if (Array.isArray(data.boms)) {
+                window.BomStore.boms = data.boms;
+            }
+
+            if (window.BomStore.activeWorkspace === 'configure') {
+                const pId = Number(dom.primaryItemId?.value || 0);
+                const livePrimary = pId ? window.BomStore.productById.get(pId) : null;
+                if (livePrimary) {
+                    updatePrimarySummaryChip(livePrimary);
+                }
+                recalculateBomFinancials();
+            } else {
+                renderBomDirectory();
+            }
+        } catch (err) {
+            // Silent background refresh
+        }
+    }
+
+    window.addEventListener('focus', syncLiveBomCatalogPrices);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') syncLiveBomCatalogPrices();
     });
 
-    // Initialize View
-    syncCategoryDropdowns();
-    renderBomView();
-
+    // Initialize
+    syncCategoryDropdown();
+    renderBomDirectory();
+    mountBomUomSelect(dom.yieldUom, 'PCS', handlePrimaryUomChange);
+    if (window.UomRegistry && typeof window.UomRegistry.load === 'function') {
+        window.UomRegistry.load().then(() => {
+            if (window.BomStore.activeWorkspace === 'configure') {
+                recalculateBomFinancials();
+            }
+        });
+    }
 })();

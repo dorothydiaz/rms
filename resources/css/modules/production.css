@@ -1,19 +1,900 @@
-/* production.css — Module Extensions (Inherits erp-rfq-core.css) */
-.prd-form-grid { display: grid; grid-template-columns: 420px 1fr; gap: 20px; align-items: start; }
-.prd-form-card { background: #ffffff; border: 1px solid var(--prd-border); border-radius: 14px; padding: 22px; box-shadow: var(--prd-shadow-card); }
-.prd-form-title { margin: 0 0 16px 0; font-family: 'Outfit', sans-serif; font-size: 1.05rem; font-weight: 700; color: var(--prd-text-strong); display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #f1f5f9; padding-bottom: 12px; }
-.prd-form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
-.prd-form-label { font-size: 12px; font-weight: 600; color: var(--prd-text-medium); }
-.prd-form-label small { color: var(--prd-text-muted); font-weight: normal; }
-.prd-form-control { width: 100%; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid #cbd5e1; font-size: 13px; outline: none; box-sizing: border-box; transition: all 0.2s; background: #ffffff; font-family: inherit; color: var(--prd-text-strong); }
-.prd-form-control:focus { border-color: var(--prd-border-focus); box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.2); }
-.prd-form-control[readonly] { background: #f8fafc; color: var(--prd-text-muted); }
-.prd-recipe-pill-box { background: #faf5ff; border: 1px solid #f3e8ff; border-radius: 12px; padding: 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
-.prd-deficit-alert-banner { background: #fff1f2; border: 1px solid #fecdd3; border-left: 4px solid #e11d48; border-radius: 12px; padding: 14px 18px; display: none; margin-bottom: 16px; }
-.prd-deficit-alert-title { font-size: 13px; font-weight: 700; color: #9f1239; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.prd-deficit-alert-desc { font-size: 12.5px; color: #be123c; line-height: 1.45; margin: 0; }
-.prd-modal-backdrop { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: none; z-index: 1000; align-items: center; justify-content: center; padding: 20px; }
-.prd-modal-backdrop.open { display: flex; }
-.prd-modal-content { background: #ffffff; border-radius: 18px; max-width: 720px; width: 100%; max-height: 90vh; overflow-y: auto; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; }
-@media (max-width: 1024px) { .prd-form-grid { grid-template-columns: 1fr; } }
-@media print { body * { visibility: hidden; } #printableBatchTicket, #printableBatchTicket * { visibility: visible; } #printableBatchTicket { position: absolute; left: 0; top: 0; width: 100%; } }
+/* ==========================================================================
+   production.css — Process Manufacturing & Multi-Output Assembly Run
+   Strictly inherits theme-tokens.css & erp-rfq-core.css
+   ========================================================================== */
+
+#prdAppRoot {
+    --prd-accent: var(--brand-primary, #9333ea);
+    --prd-accent-hover: var(--brand-primary-hover, #7c3aed);
+    --prd-grad: var(--gradient-primary, linear-gradient(135deg, #ec4899 0%, #a855f7 100%));
+    --prd-focus-ring: 0 0 0 3px rgba(147, 51, 234, 0.18);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    padding-bottom: 48px;
+}
+
+#prdAppRoot button:focus-visible,
+#prdAppRoot a:focus-visible,
+#prdAppRoot input:focus-visible,
+#prdAppRoot select:focus-visible,
+#prdAppRoot textarea:focus-visible {
+    outline: 2px solid var(--prd-accent);
+    outline-offset: 2px;
+}
+
+/* 1. Canonical Single-Line Responsive Header & Chip Buttons */
+#prdAppRoot .hr-parent-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+
+#prdAppRoot .prd-title-group {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+
+#prdAppRoot .hr-parent-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#prdAppRoot .prd-truncate {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+}
+
+#prdAppRoot .hr-parent-subtitle {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    display: block;
+}
+
+#prdAppRoot .prd-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+}
+
+#prdAppRoot .prd-chip-btn,
+#prdAppRoot .prd-chip-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 190px;
+    white-space: nowrap;
+    overflow: hidden;
+    padding: 8px 13px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    flex-shrink: 1;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+#prdAppRoot .prd-chip-btn.is-sm,
+#prdAppRoot .prd-chip-link.is-sm {
+    padding: 6px 10px;
+    font-size: 12px;
+    border-radius: 8px;
+}
+
+#prdAppRoot .prd-chip-btn i,
+#prdAppRoot .prd-chip-link i {
+    flex-shrink: 0;
+    font-size: 15px;
+}
+
+#prdAppRoot .prd-btn-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+}
+
+#prdAppRoot .prd-chip-btn-secondary,
+#prdAppRoot .prd-chip-link-secondary {
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+}
+
+#prdAppRoot .prd-chip-btn-secondary:hover,
+#prdAppRoot .prd-chip-link-secondary:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+    color: #0f172a;
+}
+
+#prdAppRoot .prd-chip-btn-primary {
+    background: var(--prd-grad);
+    color: #ffffff;
+    border: none;
+    box-shadow: 0 4px 12px rgba(168, 85, 247, 0.25);
+}
+
+#prdAppRoot .prd-chip-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(168, 85, 247, 0.34);
+}
+
+#prdAppRoot .prd-chip-btn-primary:disabled {
+    background: #94a3b8;
+    color: #f8fafc;
+    opacity: 0.55;
+    box-shadow: none;
+    pointer-events: none;
+}
+
+/* 2. Workspace Tabs & KPI Cards */
+#prdAppRoot .rfq-nav-tabs-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+}
+
+#prdAppRoot .rfq-nav-tabs-bar::-webkit-scrollbar {
+    display: none;
+}
+
+#prdAppRoot .rfq-tab-btn {
+    min-width: 0;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+#prdAppRoot .rfq-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+#prdAppRoot .rfq-kpi-card {
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    padding: 12px 16px;
+    min-width: 0;
+}
+
+#prdAppRoot .rfq-kpi-val {
+    font-variant-numeric: tabular-nums;
+}
+
+/* 3. Toolbar & Directory Table */
+#prdAppRoot .prd-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: nowrap;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 9px 14px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+#prdAppRoot .prd-search-box {
+    position: relative;
+    flex: 0 1 240px;
+    min-width: 150px;
+    max-width: 260px;
+}
+
+#prdAppRoot .prd-search-box i {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #64748b;
+    font-size: 14px;
+    pointer-events: none;
+}
+
+#prdAppRoot .prd-search-input {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px 0 30px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    font-size: 12.5px;
+    color: #0f172a;
+    font-family: inherit;
+    outline: 2px solid transparent;
+    box-sizing: border-box;
+}
+
+#prdAppRoot .prd-search-input:focus {
+    background: #ffffff;
+    border-color: var(--prd-accent);
+    box-shadow: var(--prd-focus-ring);
+}
+
+#prdAppRoot .prd-select,
+#prdAppRoot .prd-input {
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #0f172a;
+    font-family: inherit;
+    outline: 2px solid transparent;
+    box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+}
+
+#prdAppRoot .prd-select:focus,
+#prdAppRoot .prd-input:focus {
+    border-color: var(--prd-accent);
+    box-shadow: var(--prd-focus-ring);
+}
+
+#prdAppRoot .prd-input-sm,
+#prdAppRoot .prd-select-sm {
+    height: 31px;
+    padding: 0 8px;
+    font-size: 12px;
+}
+
+#prdAppRoot .prd-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+#prdAppRoot .prd-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 15px 16px;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+#prdAppRoot .prd-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #f1f5f9;
+    flex-wrap: wrap;
+}
+
+#prdAppRoot .prd-card-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0f172a;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+#prdAppRoot .prd-card-title i {
+    color: var(--prd-accent);
+    font-size: 16px;
+}
+
+#prdAppRoot .prd-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+}
+
+#prdAppRoot .prd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    text-align: left;
+}
+
+#prdAppRoot .prd-table thead th {
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 9px 11px;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+}
+
+#prdAppRoot .prd-table tbody td {
+    padding: 8px 10px;
+    border-bottom: 1px solid #f1f5f9;
+    color: #334155;
+    vertical-align: middle;
+}
+
+#prdAppRoot .prd-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+/* 4. Assembly Run Builder Studio Grid */
+#prdAppRoot .prd-stepper {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+
+#prdAppRoot .prd-step-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    min-width: 0;
+}
+
+#prdAppRoot .prd-step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: #f3e8ff;
+    color: #7c3aed;
+    font-weight: 800;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+#prdAppRoot .prd-studio-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 14px;
+    align-items: start;
+}
+
+#prdAppRoot .prd-studio-main {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+#prdAppRoot .prd-studio-sidebar {
+    position: sticky;
+    top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#prdAppRoot .prd-header-grid {
+    display: grid;
+    grid-template-columns: minmax(220px, 1.8fr) repeat(3, minmax(120px, 1fr));
+    gap: 10px;
+}
+
+#prdAppRoot .prd-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+#prdAppRoot .prd-field label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #475569;
+}
+
+#prdAppRoot .prd-optional-details {
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+    background: #f8fafc;
+    padding: 8px 12px;
+}
+
+#prdAppRoot .prd-optional-details summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    list-style: none;
+}
+
+#prdAppRoot .prd-optional-details summary::-webkit-details-marker {
+    display: none;
+}
+
+#prdAppRoot .prd-optional-grid {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+#prdAppRoot .prd-bom-summary-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border-radius: 9px;
+    background: #faf5ff;
+    border: 1px solid #e9d5ff;
+    font-size: 12px;
+}
+
+#prdAppRoot .prd-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    font-size: 11px;
+    font-weight: 600;
+    color: #334155;
+}
+
+/* 5. Allocation Method Switcher & Pills */
+#prdAppRoot .prd-alloc-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #f1f5f9;
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    flex-wrap: wrap;
+}
+
+#prdAppRoot .prd-alloc-btn {
+    border: none;
+    background: transparent;
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #475569;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+}
+
+#prdAppRoot .prd-alloc-btn.is-active {
+    background: #ffffff;
+    color: var(--prd-accent);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+#prdAppRoot .prd-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+#prdAppRoot .prd-pill.is-primary { background: #f3e8ff; color: #7e22ce; border: 1px solid #d8b4fe; }
+#prdAppRoot .prd-pill.is-grade { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }
+#prdAppRoot .prd-pill.is-coproduct { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+#prdAppRoot .prd-pill.is-byproduct { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+#prdAppRoot .prd-pill.is-scrap { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+#prdAppRoot .prd-pill.is-hold { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+#prdAppRoot .prd-pill.is-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+#prdAppRoot .prd-pill.is-planned { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+#prdAppRoot .prd-pill.is-progress { background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; }
+#prdAppRoot .prd-pill.is-cancelled { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; }
+
+#prdAppRoot .prd-variant-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+#prdAppRoot .prd-readonly-cost {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    padding: 3px 8px;
+    border-radius: 7px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+#prdAppRoot .prd-deficit-banner {
+    display: none;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
+    border-left: 4px solid #e11d48;
+    color: #9f1239;
+    font-size: 12.5px;
+}
+
+#prdAppRoot .prd-deficit-banner.is-visible {
+    display: flex;
+}
+
+#prdAppRoot .prd-mass-bar-track {
+    height: 10px;
+    width: 100%;
+    border-radius: 999px;
+    background: #e2e8f0;
+    overflow: hidden;
+    display: flex;
+}
+
+#prdAppRoot .prd-radar-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+#prdAppRoot .prd-radar-box {
+    background: #f8fafc;
+    border: 1px solid #f1f5f9;
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+#prdAppRoot .prd-radar-lbl {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #64748b;
+}
+
+#prdAppRoot .prd-radar-val {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #0f172a;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 6. Trigger Buttons & Un-Scoped Top-Layer Floating Picker (works on document.body) */
+#prdAppRoot .prd-picker-trigger {
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #0f172a;
+    text-align: left;
+    cursor: pointer;
+    outline: 2px solid transparent;
+}
+
+#prdAppRoot .prd-picker-trigger.is-sm {
+    height: 31px;
+    padding: 0 8px;
+    font-size: 12px;
+}
+
+#prdAppRoot .prd-picker-trigger:hover,
+#prdAppRoot .prd-picker-trigger[aria-expanded="true"] {
+    border-color: var(--prd-accent);
+    background: #faf5ff;
+    color: var(--prd-accent);
+}
+
+#prdAppRoot .prd-picker-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#prdAppRoot .prd-picker-text.is-placeholder {
+    color: #94a3b8;
+    font-weight: 500;
+}
+
+.prd-picker-popover {
+    position: fixed;
+    z-index: var(--z-top-layer-popover, 2147483000);
+    width: 360px;
+    max-width: calc(100vw - 16px);
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.22);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.prd-picker-popover[hidden] {
+    display: none !important;
+}
+
+.prd-picker-search-wrap {
+    position: relative;
+}
+
+.prd-picker-search-wrap i {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #64748b;
+    font-size: 14px;
+    pointer-events: none;
+}
+
+.prd-picker-search-input {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px 0 30px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    font-size: 12.5px;
+    color: #0f172a;
+    font-family: inherit;
+    box-sizing: border-box;
+    outline: 2px solid transparent;
+}
+
+.prd-picker-search-input:focus {
+    background: #ffffff;
+    border-color: var(--brand-primary, #9333ea);
+    box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.18);
+}
+
+.prd-picker-list {
+    max-height: 260px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.prd-picker-opt {
+    width: 100%;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    padding: 7px 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+}
+
+.prd-picker-opt:hover,
+.prd-picker-opt.is-focused {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+
+.prd-picker-opt.is-selected {
+    background: #f5f3ff;
+    border-color: #d8b4fe;
+}
+
+.prd-picker-opt-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.prd-picker-opt-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.prd-picker-opt-meta {
+    font-size: 11px;
+    color: #64748b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.prd-picker-opt-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.prd-picker-opt-uom {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: #f1f5f9;
+    color: #334155;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* 7. Modals & Toasts */
+.prd-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    z-index: 10050;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.prd-modal-backdrop.open {
+    display: flex;
+}
+
+.prd-modal-content {
+    background: #ffffff;
+    border-radius: 16px;
+    max-width: 780px;
+    width: 100%;
+    max-height: 90vh;
+    overflow-y: auto;
+    box-shadow: 0 24px 50px rgba(15, 23, 42, 0.25);
+    display: flex;
+    flex-direction: column;
+}
+
+.prd-toast-container {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: var(--z-top-layer-toast, 2147483100);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 400px;
+    pointer-events: none;
+}
+
+.prd-toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 11px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+    pointer-events: auto;
+    border: 1px solid transparent;
+}
+
+.prd-toast.is-success { background: #0f172a; color: #ffffff; border-color: rgba(16, 185, 129, 0.45); }
+.prd-toast.is-warning { background: #fffbeb; color: #92400e; border-color: #f59e0b; }
+.prd-toast.is-error { background: #fef2f2; color: #991b1b; border-color: #ef4444; }
+
+/* 8. Responsive Rules */
+@media (max-width: 1120px) {
+    #prdAppRoot .prd-studio-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #prdAppRoot .prd-studio-sidebar {
+        position: static;
+    }
+
+    #prdAppRoot .prd-header-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 900px) {
+    #prdAppRoot .rfq-kpi-grid,
+    #prdAppRoot .prd-stepper,
+    #prdAppRoot .prd-optional-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #prdAppRoot .prd-toolbar {
+        flex-wrap: wrap;
+    }
+}
+
+@media (max-width: 640px) {
+    #prdAppRoot .prd-chip-btn {
+        max-width: 118px;
+        padding: 7px 10px;
+    }
+
+    #prdAppRoot .prd-btn-label {
+        max-width: 78px;
+    }
+
+    #prdAppRoot .prd-header-grid,
+    #prdAppRoot .prd-stepper,
+    #prdAppRoot .prd-optional-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media print {
+    body * { visibility: hidden; }
+    #printableBatchTicket, #printableBatchTicket * { visibility: visible; }
+    #printableBatchTicket { position: absolute; left: 0; top: 0; width: 100%; }
+}

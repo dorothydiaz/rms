@@ -420,9 +420,7 @@ t Management System')
                             <option value="{{ $wh['name'] }}" data-wh-id="{{ $wh['id'] }}">{{ $wh['code'] }} — {{ $wh['name'] }}</option>
                         @endforeach
                         @if(empty($initialWarehouses))
-                            <option value="Central Commissary & Dry Warehouse">WH-MAIN — Central Commissary & Dry Warehouse</option>
-                            <option value="North Cold-Chain & Perishables Hub">WH-COLD — North Cold-Chain & Perishables Hub</option>
-                            <option value="BGC Flagship Back-of-House Storeroom">WH-BGC — BGC Flagship Back-of-House Storeroom</option>
+                            <option value="">No warehouse in scope</option>
                         @endif
                     </select>
                 </div>

@@ -6,6 +6,7 @@ use App\Models\Branch as CanonicalBranch;
 use App\Models\Hr\Branch;
 use App\Models\Inventory\BillOfMaterials;
 use App\Models\Inventory\BillOfMaterialsItem;
+use App\Models\Inventory\BillOfMaterialsOutput;
 use App\Models\Inventory\GoodsReceipt;
 use App\Models\Inventory\GoodsReceiptItem;
 use App\Models\Inventory\InternalTransfer;
@@ -21,13 +22,18 @@ use App\Models\Inventory\WasteRecord;
 use App\Models\Inventory\WasteRecordItem;
 use App\Models\Inventory\UomCategory;
 use App\Models\Inventory\UnitOfMeasure;
+use App\Models\Inventory\Warehouse;
+use App\Models\Inventory\WarehouseLocation;
+use App\Models\Inventory\WarehouseMovementRoute;
 use App\Models\Purchase\ProcurementVendor;
 use App\Models\Purchase\PurchaseOrder;
 use App\Models\Purchase\PurchaseOrderItem;
 use App\Models\ReorderingRule;
 use App\Services\CompanyBranchContext;
 use App\Services\Inventory\BranchStockService;
+use App\Services\Inventory\ManufacturingService;
 use App\Services\Inventory\StockTransferService;
+use App\Services\InventoryWarehouseService;
 use App\Services\ReplenishmentEngine;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -876,8 +882,13 @@ class InventoryController extends Controller
             }
 
             // Bulk Save In-Memory Updated Models
+            $costTouchedItemIds = [];
             foreach ($itemsToSave as $itSave) {
                 $itSave->save();
+                $costTouchedItemIds[] = (int) $itSave->id;
+            }
+            if (!empty($costTouchedItemIds)) {
+                $this->recalculateBomsForItemIds($costTouchedItemIds);
             }
             foreach ($poItemsToSave as $piSave) {
                 $piSave->save();
@@ -1874,19 +1885,889 @@ class InventoryController extends Controller
     }
 
 
+    private function generateUniqueCategorySlug(string $name, ?int $ignoreId = null): string
+    {
+        $base = Str::slug($name) ?: ('cat-' . strtolower(Str::random(6)));
+        $slug = $base;
+        $seq = 2;
+        while (
+            InventoryCategory::where('slug', $slug)
+                ->when($ignoreId, fn($q) => $q->where('id', '!=', $ignoreId))
+                ->exists()
+        ) {
+            $slug = "{$base}-{$seq}";
+            $seq++;
+        }
+        return $slug;
+    }
+
+    private function ensureCategoryPathExists(array $path): void
+    {
+        $parentName = null;
+        foreach (array_values($path) as $idx => $rawName) {
+            $name = trim((string) $rawName);
+            if ($name === '') {
+                continue;
+            }
+            $existing = InventoryCategory::whereRaw('LOWER(name) = ?', [strtolower($name)])->first();
+            if (!$existing) {
+                InventoryCategory::create([
+                    'name' => $name,
+                    'parent_name' => $parentName,
+                    'level' => $idx + 1,
+                    'icon' => 'ph-tag',
+                    'slug' => $this->generateUniqueCategorySlug($name),
+                    'badge_color' => 'purple',
+                    'is_active' => true,
+                ]);
+            }
+            $parentName = $existing ? $existing->name : $name;
+        }
+    }
+
+    private function formatInventoryItem(InventoryItem $item): array
+    {
+        $meta = is_array($item->metadata) ? $item->metadata : [];
+        $category = (string) ($item->category ?? 'Uncategorized');
+        $categoryPath = isset($meta['category_path']) && is_array($meta['category_path']) && count($meta['category_path']) > 0
+            ? array_values($meta['category_path'])
+            : [$category];
+
+        return [
+            'id' => (int) $item->id,
+            'sku' => (string) $item->sku,
+            'barcode' => (string) ($item->barcode ?? ''),
+            'name' => (string) $item->name,
+            'category' => $category,
+            'subcategory' => (string) ($meta['subcategory'] ?? ($categoryPath[1] ?? 'Standard')),
+            'category_path' => $categoryPath,
+            'description' => (string) ($item->description ?? ''),
+            'uom' => (string) ($item->uom ?? 'PCS'),
+            'pack_size' => (string) ($meta['pack_size'] ?? '1'),
+            'item_type' => (string) ($meta['item_type'] ?? 'goods'),
+            'cost_price' => (float) ($item->cost_price ?? 0),
+            'selling_price' => (float) ($item->selling_price ?? 0),
+            'current_stock' => (float) ($item->current_stock ?? 0),
+            'min_stock' => (float) ($item->min_stock ?? 0),
+            'max_stock' => (float) ($item->max_stock ?? 0),
+            'target_stock' => (float) ($meta['target_stock'] ?? $item->max_stock ?? 0),
+            'storage_location' => (string) ($item->storage_location ?? 'Main Storage / Dry Warehouse'),
+            'tax_rate' => (string) ($meta['tax_rate'] ?? '12% VAT'),
+            'supplier' => (string) ($meta['supplier'] ?? ''),
+            'tracking_by' => (string) ($meta['tracking_by'] ?? 'lots'),
+            'track_stock' => array_key_exists('track_stock', $meta) ? (bool) $meta['track_stock'] : true,
+            'has_bom' => array_key_exists('has_bom', $meta) ? (bool) $meta['has_bom'] : false,
+            'can_be_sold' => array_key_exists('can_be_sold', $meta) ? (bool) $meta['can_be_sold'] : true,
+            'can_be_purchased' => array_key_exists('can_be_purchased', $meta) ? (bool) $meta['can_be_purchased'] : true,
+            'allergens' => isset($meta['allergens']) && is_array($meta['allergens']) ? $meta['allergens'] : [],
+            'variants' => isset($meta['variants']) && is_array($meta['variants']) ? $meta['variants'] : [],
+            'image_url' => (string) ($meta['image_url'] ?? ''),
+            'is_active' => (bool) $item->is_active,
+            'created_at' => $item->created_at?->toIso8601String(),
+            'updated_at' => $item->updated_at?->toIso8601String(),
+        ];
+    }
+
     public function productCategories(): View
     {
-        return view('inventory.product-categories');
+        return view('inventory.product-categories', [
+            'initialProducts' => InventoryItem::orderBy('name')->get()->map(fn(InventoryItem $i) => $this->formatInventoryItem($i))->values()->all(),
+            'initialCategories' => InventoryCategory::orderBy('level')->orderBy('name')->get(),
+        ]);
+    }
+
+    public function apiGetItems(): JsonResponse
+    {
+        $items = InventoryItem::orderBy('name')->get()->map(fn(InventoryItem $i) => $this->formatInventoryItem($i))->values()->all();
+        $categories = InventoryCategory::orderBy('level')->orderBy('name')->get();
+
+        return response()->json([
+            'success' => true,
+            'items' => $items,
+            'categories' => $categories,
+        ]);
+    }
+
+    public function apiSaveItem(Request $request): JsonResponse
+    {
+        $id = $request->input('id') ? (int) $request->input('id') : null;
+
+        $validated = $request->validate([
+            'id' => 'nullable|integer|exists:item_master,id',
+            'sku' => 'required|string|max:100|unique:item_master,sku,' . ($id ?: 'NULL') . ',id',
+            'barcode' => 'nullable|string|max:100',
+            'name' => 'required|string|max:255',
+            'category' => 'nullable|string|max:150',
+            'subcategory' => 'nullable|string|max:150',
+            'category_path' => 'nullable|array',
+            'category_path.*' => 'nullable|string|max:150',
+            'description' => 'nullable|string|max:2000',
+            'uom' => 'required|string|max:50',
+            'pack_size' => 'nullable|string|max:100',
+            'item_type' => 'nullable|string|in:goods,service,both',
+            'cost_price' => 'nullable|numeric|min:0',
+            'selling_price' => 'nullable|numeric|min:0',
+            'min_stock' => 'nullable|numeric|min:0',
+            'target_stock' => 'nullable|numeric|min:0',
+            'storage_location' => 'nullable|string|max:255',
+            'tax_rate' => 'nullable|string|max:60',
+            'supplier' => 'nullable|string|max:255',
+            'tracking_by' => 'nullable|string|in:lots,quantity,serial',
+            'track_stock' => 'nullable|boolean',
+            'has_bom' => 'nullable|boolean',
+            'can_be_sold' => 'nullable|boolean',
+            'can_be_purchased' => 'nullable|boolean',
+            'allergens' => 'nullable|array',
+            'variants' => 'nullable|array',
+            'image_url' => 'nullable|string',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $path = collect($validated['category_path'] ?? [])->filter(fn($v) => trim((string) $v) !== '')->values()->all();
+        if (empty($path)) {
+            $path = [trim((string) ($validated['category'] ?? 'Uncategorized')) ?: 'Uncategorized'];
+        }
+        $primaryCategory = $path[0];
+        $subcategory = $validated['subcategory'] ?? ($path[1] ?? 'Standard');
+
+        $metadata = [
+            'subcategory' => $subcategory,
+            'category_path' => $path,
+            'pack_size' => $validated['pack_size'] ?? '1',
+            'item_type' => $validated['item_type'] ?? 'goods',
+            'target_stock' => (float) ($validated['target_stock'] ?? 0),
+            'tax_rate' => $validated['tax_rate'] ?? '12% VAT',
+            'supplier' => $validated['supplier'] ?? '',
+            'tracking_by' => $validated['tracking_by'] ?? 'lots',
+            'track_stock' => array_key_exists('track_stock', $validated) ? (bool) $validated['track_stock'] : true,
+            'has_bom' => !empty($validated['has_bom']),
+            'can_be_sold' => array_key_exists('can_be_sold', $validated) ? (bool) $validated['can_be_sold'] : true,
+            'can_be_purchased' => array_key_exists('can_be_purchased', $validated) ? (bool) $validated['can_be_purchased'] : true,
+            'allergens' => $validated['allergens'] ?? [],
+            'variants' => $validated['variants'] ?? [],
+            'image_url' => $validated['image_url'] ?? '',
+        ];
+
+        $isUpdate = !empty($validated['id']);
+
+        $item = DB::transaction(function () use ($validated, $isUpdate, $primaryCategory, $path, $metadata) {
+            $this->ensureCategoryPathExists($path);
+
+            $attrs = [
+                'sku' => trim((string) $validated['sku']),
+                'barcode' => $validated['barcode'] ?? null,
+                'name' => trim((string) $validated['name']),
+                'category' => $primaryCategory,
+                'description' => $validated['description'] ?? null,
+                'uom' => strtoupper(trim((string) $validated['uom'])),
+                'cost_price' => round((float) ($validated['cost_price'] ?? 0), 2),
+                'selling_price' => round((float) ($validated['selling_price'] ?? 0), 2),
+                'min_stock' => round((float) ($validated['min_stock'] ?? 0), 2),
+                'max_stock' => round((float) ($validated['target_stock'] ?? 0), 2),
+                'storage_location' => $validated['storage_location'] ?? 'Main Storage / Dry Warehouse',
+                'metadata' => $metadata,
+                'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : true,
+            ];
+
+            if ($isUpdate) {
+                $existing = InventoryItem::findOrFail((int) $validated['id']);
+                $existing->update($attrs);
+                $freshItem = $existing->fresh();
+                $this->recalculateBomsForItemIds([(int) $freshItem->id]);
+                return $freshItem;
+            }
+
+            $attrs['current_stock'] = 0;
+            $createdItem = InventoryItem::create($attrs);
+            $this->recalculateBomsForItemIds([(int) $createdItem->id]);
+            return $createdItem;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => $isUpdate ? 'Product updated successfully.' : 'Product created successfully.',
+            'item' => $this->formatInventoryItem($item),
+        ], $isUpdate ? 200 : 201);
+    }
+
+    public function apiImportItems(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'items' => 'required|array|min:1',
+            'items.*.sku' => 'required|string|max:100',
+            'items.*.name' => 'required|string|max:255',
+            'items.*.barcode' => 'nullable|string|max:100',
+            'items.*.category' => 'nullable|string|max:150',
+            'items.*.subcategory' => 'nullable|string|max:150',
+            'items.*.description' => 'nullable|string|max:2000',
+            'items.*.uom' => 'nullable|string|max:50',
+            'items.*.cost_price' => 'nullable|numeric|min:0',
+            'items.*.selling_price' => 'nullable|numeric|min:0',
+            'items.*.tax_rate' => 'nullable|string|max:60',
+            'items.*.supplier' => 'nullable|string|max:255',
+            'items.*.allergens' => 'nullable|array',
+            'items.*.is_active' => 'nullable|boolean',
+        ]);
+
+        $added = 0;
+        $updated = 0;
+        $savedItems = [];
+
+        DB::transaction(function () use ($validated, &$added, &$updated, &$savedItems) {
+            $touchedIds = [];
+            foreach ($validated['items'] as $row) {
+                $sku = trim((string) $row['sku']);
+                $category = trim((string) ($row['category'] ?? 'Uncategorized')) ?: 'Uncategorized';
+                $sub = trim((string) ($row['subcategory'] ?? 'Standard')) ?: 'Standard';
+                $path = $sub !== 'Standard' ? [$category, $sub] : [$category];
+                $this->ensureCategoryPathExists($path);
+
+                $existing = InventoryItem::whereRaw('LOWER(sku) = ?', [strtolower($sku)])->first();
+                $meta = [
+                    'subcategory' => $sub,
+                    'category_path' => $path,
+                    'tax_rate' => $row['tax_rate'] ?? '12% VAT',
+                    'supplier' => $row['supplier'] ?? '',
+                    'allergens' => $row['allergens'] ?? [],
+                    'tracking_by' => 'lots',
+                    'track_stock' => true,
+                    'can_be_sold' => true,
+                    'can_be_purchased' => true,
+                ];
+
+                $attrs = [
+                    'sku' => $sku,
+                    'barcode' => $row['barcode'] ?? null,
+                    'name' => trim((string) $row['name']),
+                    'category' => $category,
+                    'description' => $row['description'] ?? null,
+                    'uom' => strtoupper(trim((string) ($row['uom'] ?? 'PCS'))),
+                    'cost_price' => round((float) ($row['cost_price'] ?? 0), 2),
+                    'selling_price' => round((float) ($row['selling_price'] ?? 0), 2),
+                    'metadata' => array_merge($existing && is_array($existing->metadata) ? $existing->metadata : [], $meta),
+                    'is_active' => array_key_exists('is_active', $row) ? (bool) $row['is_active'] : true,
+                ];
+
+                if ($existing) {
+                    $existing->update($attrs);
+                    $fresh = $existing->fresh();
+                    $savedItems[] = $this->formatInventoryItem($fresh);
+                    $touchedIds[] = (int) $fresh->id;
+                    $updated++;
+                } else {
+                    $attrs['current_stock'] = 0;
+                    $created = InventoryItem::create($attrs);
+                    $savedItems[] = $this->formatInventoryItem($created);
+                    $touchedIds[] = (int) $created->id;
+                    $added++;
+                }
+            }
+            if (!empty($touchedIds)) {
+                $this->recalculateBomsForItemIds($touchedIds);
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'added' => $added,
+            'updated' => $updated,
+            'items' => $savedItems,
+        ]);
+    }
+
+    public function apiDeleteItem(int $id): JsonResponse
+    {
+        $item = InventoryItem::findOrFail($id);
+        $item->delete();
+
+        return response()->json([
+            'success' => true,
+            'deleted_id' => $id,
+        ]);
+    }
+
+    public function apiSaveCategory(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'original_name' => 'nullable|string|max:150',
+            'name' => 'required|string|max:150',
+            'parent_name' => 'nullable|string|max:150',
+            'level' => 'nullable|integer|min:1|max:10',
+            'icon' => 'nullable|string|max:60',
+            'color' => 'nullable|string|max:40',
+            'description' => 'nullable|string|max:1000',
+        ]);
+
+        $newName = trim((string) $validated['name']);
+        $origName = trim((string) ($validated['original_name'] ?? ''));
+
+        $category = DB::transaction(function () use ($validated, $newName, $origName) {
+            $existing = $origName !== ''
+                ? InventoryCategory::whereRaw('LOWER(name) = ?', [strtolower($origName)])->first()
+                : InventoryCategory::whereRaw('LOWER(name) = ?', [strtolower($newName)])->first();
+
+            if ($existing) {
+                $existing->update([
+                    'name' => $newName,
+                    'parent_name' => $validated['parent_name'] ?? null,
+                    'level' => (int) ($validated['level'] ?? 1),
+                    'icon' => $validated['icon'] ?? 'ph-tag',
+                    'slug' => $this->generateUniqueCategorySlug($newName, $existing->id),
+                    'badge_color' => $validated['color'] ?? 'purple',
+                    'description' => $validated['description'] ?? null,
+                    'is_active' => true,
+                ]);
+
+                if ($origName !== '' && strcasecmp($origName, $newName) !== 0) {
+                    InventoryCategory::whereRaw('LOWER(parent_name) = ?', [strtolower($origName)])
+                        ->update(['parent_name' => $newName]);
+                    InventoryItem::whereRaw('LOWER(category) = ?', [strtolower($origName)])
+                        ->update(['category' => $newName]);
+                }
+
+                return $existing->fresh();
+            }
+
+            return InventoryCategory::create([
+                'name' => $newName,
+                'parent_name' => $validated['parent_name'] ?? null,
+                'level' => (int) ($validated['level'] ?? 1),
+                'icon' => $validated['icon'] ?? 'ph-tag',
+                'slug' => $this->generateUniqueCategorySlug($newName),
+                'badge_color' => $validated['color'] ?? 'purple',
+                'description' => $validated['description'] ?? null,
+                'is_active' => true,
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'category' => $category,
+        ]);
+    }
+
+    public function apiDeleteCategory(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => 'required|string|max:150',
+        ]);
+        $catName = trim((string) $validated['name']);
+        if (strcasecmp($catName, 'Uncategorized') === 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The "Uncategorized" category cannot be deleted.',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($catName) {
+            $target = InventoryCategory::whereRaw('LOWER(name) = ?', [strtolower($catName)])->first();
+            $fallbackParent = $target ? $target->parent_name : null;
+
+            InventoryCategory::whereRaw('LOWER(parent_name) = ?', [strtolower($catName)])
+                ->update(['parent_name' => $fallbackParent]);
+
+            InventoryItem::whereRaw('LOWER(category) = ?', [strtolower($catName)])
+                ->update(['category' => 'Uncategorized']);
+
+            if ($target) {
+                $target->delete();
+            }
+        });
+
+        return response()->json(['success' => true]);
+    }
+
+    private function formatCatalogProducts(): array
+    {
+        return InventoryItem::where('is_active', true)
+            ->orderBy('name')
+            ->get()
+            ->map(fn(InventoryItem $item) => $this->formatInventoryItem($item))
+            ->values()
+            ->all();
+    }
+
+    private function formatBomPayload(BillOfMaterials $bom): array
+    {
+        $bom->loadMissing(['finishedItem', 'items.rawItem', 'outputs.outputItem']);
+
+        return [
+            'id' => (int) $bom->id,
+            'bom_code' => (string) $bom->bom_code,
+            'finished_item_id' => (int) $bom->finished_item_id,
+            'productId' => (int) $bom->finished_item_id,
+            'sku' => (string) $bom->sku,
+            'item_name' => (string) $bom->item_name,
+            'category' => (string) ($bom->category ?? $bom->finishedItem?->category ?? 'House Recipe'),
+            'uom' => (string) ($bom->uom ?? $bom->finishedItem?->uom ?? 'PCS'),
+            'base_uom' => (string) ($bom->finishedItem?->uom ?? $bom->uom ?? 'PCS'),
+            'yield_quantity' => (float) $bom->yield_quantity,
+            'labor_cost' => (float) $bom->labor_cost,
+            'overhead_cost' => (float) $bom->overhead_cost,
+            'total_raw_cost' => (float) $bom->total_raw_cost,
+            'total_cost' => (float) $bom->total_cost,
+            'unit_cost' => (float) $bom->unit_cost,
+            'selling_price' => (float) $bom->selling_price,
+            'margin_percentage' => (float) $bom->margin_percentage,
+            'prep_time_minutes' => (int) ($bom->prep_time_minutes ?? 30),
+            'shelf_life_days' => (int) ($bom->shelf_life_days ?? 7),
+            'instructions' => $bom->instructions,
+            'explode_on_sale' => (bool) ($bom->explode_on_sale ?? true),
+            'has_uom_warning' => (bool) ($bom->has_uom_warning ?? false),
+            'is_active' => (bool) $bom->is_active,
+            'created_by' => (string) ($bom->created_by ?? 'System Admin'),
+            'created_at' => $bom->created_at?->toIso8601String(),
+            'updated_at' => $bom->updated_at?->toIso8601String(),
+            'ingredients' => $bom->items->map(function (BillOfMaterialsItem $line) {
+                return [
+                    'id' => (int) $line->id,
+                    'raw_item_id' => (int) $line->raw_item_id,
+                    'sku' => (string) $line->sku,
+                    'name' => (string) $line->raw_item_name,
+                    'uom' => (string) $line->uom,
+                    'base_uom' => (string) ($line->rawItem?->uom ?? $line->uom),
+                    'quantity' => (float) $line->quantity,
+                    'base_cost' => (float) ($line->rawItem?->cost_price ?? 0),
+                    'unit_cost' => (float) $line->unit_cost,
+                    'total_cost' => (float) $line->total_cost,
+                    'waste_percentage' => (float) ($line->waste_percentage ?? 0),
+                    'notes' => $line->notes,
+                ];
+            })->values()->all(),
+            'outputs' => $bom->outputs->map(function (BillOfMaterialsOutput $out) {
+                return [
+                    'id' => (int) $out->id,
+                    'output_type' => (string) $out->output_type,
+                    'output_item_id' => $out->output_item_id ? (int) $out->output_item_id : null,
+                    'sku' => (string) $out->sku,
+                    'name' => (string) $out->item_name,
+                    'uom' => (string) $out->uom,
+                    'base_uom' => (string) ($out->outputItem?->uom ?? $out->uom),
+                    'expected_quantity' => (float) $out->expected_quantity,
+                    'cost_allocation_pct' => (float) $out->cost_allocation_pct,
+                    'shares_same_recipe' => (bool) $out->shares_same_recipe,
+                    'notes' => $out->notes,
+                ];
+            })->values()->all(),
+        ];
+    }
+
+    private function resolveUomFactorForBom(string $fromCode, string $toCode, $uomMap): array
+    {
+        $fromUpper = strtoupper(trim($fromCode));
+        $toUpper = strtoupper(trim($toCode));
+        if ($fromUpper === '' || $toUpper === '' || $fromUpper === $toUpper) {
+            return ['linked' => true, 'factor' => 1.0];
+        }
+
+        $fromUnit = $uomMap->get($fromUpper);
+        $toUnit = $uomMap->get($toUpper);
+        if (!$fromUnit || !$toUnit) {
+            return ['linked' => false, 'factor' => 1.0];
+        }
+
+        if (strtoupper((string) $fromUnit->uom_category) !== strtoupper((string) $toUnit->uom_category)) {
+            return ['linked' => false, 'factor' => 1.0];
+        }
+
+        $toRatio = (float) ($toUnit->base_ratio ?: 1.0);
+        $factor = $toRatio > 0 ? ((float) ($fromUnit->base_ratio ?: 1.0) / $toRatio) : 1.0;
+
+        return ['linked' => true, 'factor' => $factor];
+    }
+
+    private function recalculateBomsForItemIds(array $itemIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $itemIds), fn($id) => $id > 0)));
+        if (empty($ids)) {
+            return;
+        }
+
+        $bomIdsFromHeader = BillOfMaterials::whereIn('finished_item_id', $ids)->pluck('id')->all();
+        $bomIdsFromLines = BillOfMaterialsItem::whereIn('raw_item_id', $ids)->pluck('bill_of_materials_id')->all();
+        $affectedBomIds = array_values(array_unique(array_merge($bomIdsFromHeader, $bomIdsFromLines)));
+        if (empty($affectedBomIds)) {
+            return;
+        }
+
+        $uomMap = UnitOfMeasure::where('uom_is_active', true)
+            ->get()
+            ->keyBy(fn($u) => strtoupper((string) $u->uom_code));
+
+        $boms = BillOfMaterials::with(['finishedItem', 'items.rawItem', 'outputs.outputItem'])
+            ->whereIn('id', $affectedBomIds)
+            ->get();
+
+        foreach ($boms as $bom) {
+            $hasUomWarning = false;
+            $finishedBaseUom = (string) ($bom->finishedItem?->uom ?? $bom->uom ?? 'PCS');
+            $yieldCheck = $this->resolveUomFactorForBom((string) $bom->uom, $finishedBaseUom, $uomMap);
+            if (!$yieldCheck['linked']) {
+                $hasUomWarning = true;
+            }
+
+            $totalRawCost = 0.0;
+            foreach ($bom->items as $line) {
+                $rawItem = $line->rawItem;
+                $baseCost = (float) ($rawItem?->cost_price ?? 0);
+                $baseUom = (string) ($rawItem?->uom ?? $line->uom);
+                $uomRes = $this->resolveUomFactorForBom((string) $line->uom, $baseUom, $uomMap);
+                if (!$uomRes['linked']) {
+                    $hasUomWarning = true;
+                }
+
+                $qty = (float) $line->quantity;
+                $wastePct = (float) ($line->waste_percentage ?? 0);
+                $convertedUnitCost = round($baseCost * $uomRes['factor'], 4);
+                $lineTotal = round($qty * (1 + ($wastePct / 100)) * ($baseCost * $uomRes['factor']), 2);
+                $totalRawCost += $lineTotal;
+
+                $line->update([
+                    'raw_item_name' => $rawItem ? (string) $rawItem->name : $line->raw_item_name,
+                    'sku' => $rawItem ? (string) $rawItem->sku : $line->sku,
+                    'unit_cost' => $convertedUnitCost,
+                    'total_cost' => $lineTotal,
+                ]);
+            }
+
+            $allocatedOtherPct = 0.0;
+            foreach ($bom->outputs as $out) {
+                $outBaseUom = (string) ($out->outputItem?->uom ?? $out->uom);
+                $outUomRes = $this->resolveUomFactorForBom((string) $out->uom, $outBaseUom, $uomMap);
+                if (!$outUomRes['linked']) {
+                    $hasUomWarning = true;
+                }
+                $allocPct = (float) ($out->cost_allocation_pct ?? 0);
+                if ($out->output_type === 'CO_PRODUCT' || ($out->output_type === 'BY_PRODUCT' && $allocPct > 0)) {
+                    $allocatedOtherPct += $allocPct;
+                }
+            }
+
+            $laborCost = (float) ($bom->labor_cost ?? 0);
+            $overheadCost = (float) ($bom->overhead_cost ?? 0);
+            $yieldQty = (float) ($bom->yield_quantity ?: 1);
+            $totalRawCost = round($totalRawCost, 2);
+            $totalCost = round($totalRawCost + $laborCost + $overheadCost, 2);
+            $primaryAllocPct = max(0.0, 100.0 - min(100.0, $allocatedOtherPct));
+            $unitCost = $yieldQty > 0 ? round(($totalCost * ($primaryAllocPct / 100.0)) / $yieldQty, 2) : $totalCost;
+
+            $sellingPrice = ($bom->finishedItem && in_array((int) $bom->finished_item_id, $ids, true))
+                ? (float) ($bom->finishedItem->selling_price ?? $bom->selling_price)
+                : (float) ($bom->selling_price ?? 0);
+
+            $marginPct = 0.0;
+            if ($sellingPrice > 0) {
+                $marginPct = round((($sellingPrice - $unitCost) / $sellingPrice) * 100, 2);
+            } elseif ($unitCost > 0) {
+                $marginPct = -100.0;
+            }
+
+            $bom->update([
+                'item_name' => $bom->finishedItem ? (string) $bom->finishedItem->name : $bom->item_name,
+                'sku' => $bom->finishedItem ? (string) $bom->finishedItem->sku : $bom->sku,
+                'category' => $bom->finishedItem?->category ?? $bom->category,
+                'total_raw_cost' => $totalRawCost,
+                'total_cost' => $totalCost,
+                'unit_cost' => $unitCost,
+                'selling_price' => round($sellingPrice, 2),
+                'margin_percentage' => $marginPct,
+                'has_uom_warning' => $hasUomWarning,
+            ]);
+        }
     }
 
     public function recipeManagement(): View
     {
-        $boms = BillOfMaterials::with(['finishedItem', 'items.rawItem'])->where('is_active', true)->orderBy('item_name')->get();
-        $products = InventoryItem::where('is_active', true)->orderBy('name')->get();
+        $boms = BillOfMaterials::with(['finishedItem', 'items.rawItem', 'outputs.outputItem'])
+            ->where('is_active', true)
+            ->orderBy('item_name')
+            ->get();
 
         return view('inventory.recipe-management', [
-            'initialBoms' => $boms,
-            'initialProducts' => $products,
+            'initialBoms' => $boms->map(fn(BillOfMaterials $b) => $this->formatBomPayload($b))->values()->all(),
+            'initialProducts' => $this->formatCatalogProducts(),
+            'initialCategories' => InventoryCategory::orderBy('name')->get(),
+        ]);
+    }
+
+    public function apiGetBoms(): JsonResponse
+    {
+        $boms = BillOfMaterials::with(['finishedItem', 'items.rawItem', 'outputs.outputItem'])
+            ->where('is_active', true)
+            ->orderBy('item_name')
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'boms' => $boms->map(fn(BillOfMaterials $b) => $this->formatBomPayload($b))->values()->all(),
+            'products' => $this->formatCatalogProducts(),
+        ]);
+    }
+
+    public function apiSaveBom(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'id' => 'nullable|integer|exists:bom_header,id',
+            'finished_item_id' => 'required|integer|exists:item_master,id',
+            'uom' => 'required|string|max:50',
+            'yield_quantity' => 'required|numeric|gt:0',
+            'labor_cost' => 'nullable|numeric|min:0',
+            'overhead_cost' => 'nullable|numeric|min:0',
+            'selling_price' => 'nullable|numeric|min:0',
+            'prep_time_minutes' => 'nullable|integer|min:0',
+            'shelf_life_days' => 'nullable|integer|min:0',
+            'instructions' => 'nullable|string|max:5000',
+            'explode_on_sale' => 'nullable|boolean',
+            'has_uom_warning' => 'nullable|boolean',
+            'ingredients' => 'required|array|min:1',
+            'ingredients.*.raw_item_id' => 'required|integer|exists:item_master,id',
+            'ingredients.*.uom' => 'required|string|max:50',
+            'ingredients.*.quantity' => 'required|numeric|gt:0',
+            'ingredients.*.unit_cost' => 'nullable|numeric|min:0',
+            'ingredients.*.waste_percentage' => 'nullable|numeric|min:0|max:100',
+            'ingredients.*.notes' => 'nullable|string|max:500',
+            'outputs' => 'nullable|array',
+            'outputs.*.output_type' => 'required|string|in:QUALITY_GRADE,CO_PRODUCT,BY_PRODUCT',
+            'outputs.*.output_item_id' => 'required|integer|exists:item_master,id',
+            'outputs.*.uom' => 'required|string|max:50',
+            'outputs.*.expected_quantity' => 'required|numeric|gt:0',
+            'outputs.*.cost_allocation_pct' => 'nullable|numeric|min:0|max:100',
+            'outputs.*.shares_same_recipe' => 'nullable|boolean',
+            'outputs.*.notes' => 'nullable|string|max:500',
+        ]);
+
+        $outputsInput = $validated['outputs'] ?? [];
+        $coProductAllocSum = 0.0;
+        foreach ($outputsInput as $outRow) {
+            if (($outRow['output_type'] ?? '') === 'CO_PRODUCT') {
+                $coProductAllocSum += (float) ($outRow['cost_allocation_pct'] ?? 0);
+            }
+        }
+        if ($coProductAllocSum > 100.0 + 0.0001) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Total Co-Product cost allocation percentage cannot exceed 100%.',
+            ], 422);
+        }
+
+        $finishedItem = InventoryItem::findOrFail($validated['finished_item_id']);
+        $uomMap = UnitOfMeasure::where('uom_is_active', true)->get()->keyBy(fn($u) => strtoupper((string) $u->uom_code));
+        $rawItemsMap = InventoryItem::whereIn(
+            'id',
+            collect($validated['ingredients'])->pluck('raw_item_id')->unique()->values()
+        )->get()->keyBy('id');
+
+        $outputItemIds = collect($outputsInput)->pluck('output_item_id')->filter()->unique()->values();
+        $outputItemsMap = $outputItemIds->isNotEmpty()
+            ? InventoryItem::whereIn('id', $outputItemIds)->get()->keyBy('id')
+            : collect();
+
+        $hasUomWarning = !empty($validated['has_uom_warning']);
+        $yieldCheck = $this->resolveUomFactorForBom((string) $validated['uom'], (string) ($finishedItem->uom ?? $validated['uom']), $uomMap);
+        if (!$yieldCheck['linked']) {
+            $hasUomWarning = true;
+        }
+
+        $preparedLines = [];
+        $totalRawCost = 0.0;
+
+        foreach ($validated['ingredients'] as $ing) {
+            $rawItem = $rawItemsMap->get((int) $ing['raw_item_id']);
+            if (!$rawItem) {
+                continue;
+            }
+            $uomRes = $this->resolveUomFactorForBom((string) $ing['uom'], (string) ($rawItem->uom ?? $ing['uom']), $uomMap);
+            if (!$uomRes['linked']) {
+                $hasUomWarning = true;
+            }
+
+            $qty = (float) $ing['quantity'];
+            $wastePct = (float) ($ing['waste_percentage'] ?? 0);
+            // View-only authoritative costing: always derive from Item Master cost_price & UOM ratio
+            $baseCost = (float) ($rawItem->cost_price ?? 0);
+            $convertedUnitCost = round($baseCost * $uomRes['factor'], 4);
+
+            $effectiveQty = $qty * $uomRes['factor'] * (1 + ($wastePct / 100));
+            $lineTotal = round($effectiveQty * $baseCost, 2);
+            $totalRawCost += $lineTotal;
+
+            $preparedLines[] = [
+                'raw_item_id' => (int) $rawItem->id,
+                'sku' => (string) $rawItem->sku,
+                'raw_item_name' => (string) $rawItem->name,
+                'uom' => strtoupper(trim((string) $ing['uom'])),
+                'quantity' => round($qty, 4),
+                'unit_cost' => $convertedUnitCost,
+                'total_cost' => $lineTotal,
+                'waste_percentage' => round($wastePct, 2),
+                'notes' => $ing['notes'] ?? null,
+            ];
+        }
+
+        $preparedOutputs = [];
+        $allocatedOtherPct = 0.0;
+        foreach ($outputsInput as $outRow) {
+            $outItem = $outputItemsMap->get((int) $outRow['output_item_id']);
+            if (!$outItem) {
+                continue;
+            }
+            $outUomRes = $this->resolveUomFactorForBom((string) $outRow['uom'], (string) ($outItem->uom ?? $outRow['uom']), $uomMap);
+            if (!$outUomRes['linked']) {
+                $hasUomWarning = true;
+            }
+
+            $outType = (string) $outRow['output_type'];
+            $allocPct = (float) ($outRow['cost_allocation_pct'] ?? 0);
+            if ($outType === 'CO_PRODUCT' || ($outType === 'BY_PRODUCT' && $allocPct > 0)) {
+                $allocatedOtherPct += $allocPct;
+            }
+            $sharesSameRecipe = $outType === 'QUALITY_GRADE' || !empty($outRow['shares_same_recipe']);
+
+            $preparedOutputs[] = [
+                'output_type' => $outType,
+                'output_item_id' => (int) $outItem->id,
+                'sku' => (string) $outItem->sku,
+                'item_name' => (string) $outItem->name,
+                'uom' => strtoupper(trim((string) $outRow['uom'])),
+                'expected_quantity' => round((float) $outRow['expected_quantity'], 4),
+                'cost_allocation_pct' => round($allocPct, 2),
+                'shares_same_recipe' => $sharesSameRecipe,
+                'notes' => $outRow['notes'] ?? null,
+            ];
+        }
+
+        $laborCost = (float) ($validated['labor_cost'] ?? 0);
+        $overheadCost = (float) ($validated['overhead_cost'] ?? 0);
+        $yieldQty = (float) $validated['yield_quantity'];
+        $totalRawCost = round($totalRawCost, 2);
+        $totalCost = round($totalRawCost + $laborCost + $overheadCost, 2);
+
+        $primaryAllocPct = max(0.0, 100.0 - min(100.0, $allocatedOtherPct));
+        $allocatedPrimaryCost = $totalCost * ($primaryAllocPct / 100.0);
+        $unitCost = $yieldQty > 0 ? round($allocatedPrimaryCost / $yieldQty, 2) : $totalCost;
+
+        $sellingPrice = isset($validated['selling_price']) && is_numeric($validated['selling_price'])
+            ? (float) $validated['selling_price']
+            : (float) ($finishedItem->selling_price ?? 0);
+
+        $marginPct = 0.0;
+        if ($sellingPrice > 0) {
+            $marginPct = round((($sellingPrice - $unitCost) / $sellingPrice) * 100, 2);
+        } elseif ($unitCost > 0) {
+            $marginPct = -100.0;
+        }
+
+        $isUpdate = !empty($validated['id']);
+
+        $savedBom = DB::transaction(function () use (
+            $validated,
+            $isUpdate,
+            $finishedItem,
+            $yieldQty,
+            $laborCost,
+            $overheadCost,
+            $totalRawCost,
+            $totalCost,
+            $unitCost,
+            $sellingPrice,
+            $marginPct,
+            $hasUomWarning,
+            $preparedLines,
+            $preparedOutputs
+        ) {
+            if ($isUpdate) {
+                $bom = BillOfMaterials::findOrFail((int) $validated['id']);
+                $bom->update([
+                    'finished_item_id' => $finishedItem->id,
+                    'sku' => $finishedItem->sku,
+                    'item_name' => $finishedItem->name,
+                    'category' => $finishedItem->category ?? 'House Recipe',
+                    'uom' => strtoupper(trim((string) $validated['uom'])),
+                    'yield_quantity' => $yieldQty,
+                    'labor_cost' => round($laborCost, 2),
+                    'overhead_cost' => round($overheadCost, 2),
+                    'total_raw_cost' => $totalRawCost,
+                    'total_cost' => $totalCost,
+                    'unit_cost' => $unitCost,
+                    'selling_price' => round($sellingPrice, 2),
+                    'margin_percentage' => $marginPct,
+                    'prep_time_minutes' => (int) ($validated['prep_time_minutes'] ?? $bom->prep_time_minutes ?? 30),
+                    'shelf_life_days' => (int) ($validated['shelf_life_days'] ?? $bom->shelf_life_days ?? 7),
+                    'instructions' => $validated['instructions'] ?? null,
+                    'explode_on_sale' => array_key_exists('explode_on_sale', $validated)
+                        ? (bool) $validated['explode_on_sale']
+                        : (bool) ($bom->explode_on_sale ?? true),
+                    'has_uom_warning' => $hasUomWarning,
+                    'is_active' => true,
+                ]);
+                $bom->items()->delete();
+                $bom->outputs()->delete();
+            } else {
+                $prefix = 'BOM-' . date('Ymd') . '-';
+                $seq = BillOfMaterials::whereDate('created_at', date('Y-m-d'))->count() + 1;
+                do {
+                    $bomCode = $prefix . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+                    $seq++;
+                } while (BillOfMaterials::where('bom_code', $bomCode)->exists());
+
+                $bom = BillOfMaterials::create([
+                    'bom_code' => $bomCode,
+                    'finished_item_id' => $finishedItem->id,
+                    'sku' => $finishedItem->sku,
+                    'item_name' => $finishedItem->name,
+                    'category' => $finishedItem->category ?? 'House Recipe',
+                    'uom' => strtoupper(trim((string) $validated['uom'])),
+                    'yield_quantity' => $yieldQty,
+                    'labor_cost' => round($laborCost, 2),
+                    'overhead_cost' => round($overheadCost, 2),
+                    'total_raw_cost' => $totalRawCost,
+                    'total_cost' => $totalCost,
+                    'unit_cost' => $unitCost,
+                    'selling_price' => round($sellingPrice, 2),
+                    'margin_percentage' => $marginPct,
+                    'prep_time_minutes' => (int) ($validated['prep_time_minutes'] ?? 30),
+                    'shelf_life_days' => (int) ($validated['shelf_life_days'] ?? 7),
+                    'instructions' => $validated['instructions'] ?? null,
+                    'explode_on_sale' => array_key_exists('explode_on_sale', $validated)
+                        ? (bool) $validated['explode_on_sale']
+                        : true,
+                    'has_uom_warning' => $hasUomWarning,
+                    'is_active' => true,
+                    'created_by' => auth()->user()?->name ?? 'System Admin',
+                ]);
+            }
+
+            foreach ($preparedLines as $line) {
+                $bom->items()->create($line);
+            }
+            foreach ($preparedOutputs as $out) {
+                $bom->outputs()->create($out);
+            }
+
+            return $bom->fresh(['finishedItem', 'items.rawItem', 'outputs.outputItem']);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => $isUpdate ? 'BOM configuration updated successfully.' : 'BOM configuration created successfully.',
+            'bom' => $this->formatBomPayload($savedBom),
+        ], $isUpdate ? 200 : 201);
+    }
+
+    public function apiDeleteBom(int $id): JsonResponse
+    {
+        $bom = BillOfMaterials::findOrFail($id);
+
+        DB::transaction(function () use ($bom) {
+            $bom->items()->delete();
+            $bom->outputs()->delete();
+            $bom->delete();
+        });
+
+        return response()->json([
+            'success' => true,
+            'deleted_id' => $id,
+            'message' => 'BOM deleted successfully.',
         ]);
     }
 
@@ -2126,85 +3007,108 @@ class InventoryController extends Controller
         ]);
     }
 
-    /**
-     * Production / Kitchen Assembly Module
-     */
-    public function production(Request $request): View
+    private function buildProductionPayload(ManufacturingService $mfg): array
     {
-        $productionOrders = ProductionOrder::with(['finishedItem', 'billOfMaterials', 'items.rawItem'])
+        $productionOrders = ProductionOrder::with(['finishedItem', 'billOfMaterials', 'items.rawItem', 'outputs.outputItem'])
             ->orderByDesc('id')
-            ->take(50)
+            ->take(100)
             ->get();
 
-        $boms = BillOfMaterials::with(['finishedItem', 'items.rawItem'])
+        $boms = BillOfMaterials::with(['finishedItem', 'items.rawItem', 'outputs.outputItem'])
             ->where('is_active', true)
             ->orderBy('item_name')
-            ->get();
+            ->get()
+            ->map(fn(BillOfMaterials $b) => $this->formatBomPayload($b))
+            ->values()
+            ->all();
 
-        $products = InventoryItem::where('is_active', true)->orderBy('name')->get();
-        $categories = InventoryCategory::where('is_active', true)->orderBy('name')->get();
+        $products = $this->formatCatalogProducts();
+        $locations = WarehouseLocation::where('location_is_active', true)
+            ->orderByDesc('is_quarantine')
+            ->orderBy('location_name')
+            ->get(['location_id', 'location_code', 'location_name', 'location_type', 'is_quarantine', 'behavior'])
+            ->values()
+            ->all();
+
+        $vendors = ProcurementVendor::where('is_active', true)
+            ->orderBy('legal_name')
+            ->get(['id', 'vendor_code', 'legal_name', 'trade_name'])
+            ->values()
+            ->all();
+
+        $recentLots = StockLedger::whereNotNull('batch_lot_no')
+            ->where('batch_lot_no', '!=', '')
+            ->where('quantity_change', '>', 0)
+            ->orderBy('expiry_date')
+            ->orderByDesc('id')
+            ->take(200)
+            ->get(['sku', 'batch_lot_no', 'expiry_date', 'storage_location', 'after_quantity'])
+            ->groupBy('sku')
+            ->map(fn($rows) => $rows->unique('batch_lot_no')->take(6)->values())
+            ->toArray();
 
         $completedBatches = ProductionOrder::where('status', 'COMPLETED')->count();
         $totalUnitsProduced = (float) ProductionOrder::where('status', 'COMPLETED')->sum('actual_quantity');
-        $totalProductionValuation = (float) ProductionOrder::where('status', 'COMPLETED')->sum('total_production_cost');
+        $totalProductionValuation = (float) ProductionOrder::where('status', 'COMPLETED')->sum('net_production_cost');
+        if ($totalProductionValuation <= 0) {
+            $totalProductionValuation = (float) ProductionOrder::where('status', 'COMPLETED')->sum('total_production_cost');
+        }
         $avgYieldEfficiency = (float) (ProductionOrder::where('status', 'COMPLETED')->avg('yield_efficiency_percent') ?? 100);
+        $analytics = $mfg->buildAnalytics($productionOrders);
 
-        return view('inventory.production', [
-            'initialOrders' => $productionOrders,
-            'initialBoms' => $boms,
-            'initialProducts' => $products,
-            'initialCategories' => $categories,
+        return [
+            'orders' => $productionOrders,
+            'boms' => $boms,
+            'products' => $products,
+            'locations' => $locations,
+            'vendors' => $vendors,
+            'recentLots' => $recentLots,
+            'analytics' => $analytics,
             'stats' => [
                 'completedBatches' => $completedBatches,
                 'totalUnitsProduced' => $totalUnitsProduced,
                 'totalProductionValuation' => $totalProductionValuation,
                 'avgYieldEfficiency' => $avgYieldEfficiency,
+                'qcHoldCount' => $analytics['qc_hold_count'] ?? 0,
             ],
+        ];
+    }
+
+    /**
+     * Production / Kitchen Assembly & Process Manufacturing Module
+     */
+    public function production(Request $request, ManufacturingService $mfg): View
+    {
+        $payload = $this->buildProductionPayload($mfg);
+
+        return view('inventory.production', [
+            'initialOrders' => $payload['orders'],
+            'initialBoms' => $payload['boms'],
+            'initialProducts' => $payload['products'],
+            'initialLocations' => $payload['locations'],
+            'initialVendors' => $payload['vendors'],
+            'recentLots' => $payload['recentLots'],
+            'initialAnalytics' => $payload['analytics'],
+            'initialCategories' => InventoryCategory::where('is_active', true)->orderBy('name')->get(),
+            'stats' => $payload['stats'],
         ]);
     }
 
     /**
      * API: Production Live Payload
      */
-    public function apiGetProductionData(): JsonResponse
+    public function apiGetProductionData(ManufacturingService $mfg): JsonResponse
     {
-        $productionOrders = ProductionOrder::with(['finishedItem', 'billOfMaterials', 'items.rawItem'])
-            ->orderByDesc('id')
-            ->take(100)
-            ->get();
-
-        $boms = BillOfMaterials::with(['finishedItem', 'items.rawItem'])
-            ->where('is_active', true)
-            ->orderBy('item_name')
-            ->get();
-
-        $products = InventoryItem::where('is_active', true)->orderBy('name')->get();
-
-        $completedBatches = ProductionOrder::where('status', 'COMPLETED')->count();
-        $totalUnitsProduced = (float) ProductionOrder::where('status', 'COMPLETED')->sum('actual_quantity');
-        $totalProductionValuation = (float) ProductionOrder::where('status', 'COMPLETED')->sum('total_production_cost');
-        $avgYieldEfficiency = (float) (ProductionOrder::where('status', 'COMPLETED')->avg('yield_efficiency_percent') ?? 100);
-
         return response()->json([
             'success' => true,
-            'data' => [
-                'orders' => $productionOrders,
-                'boms' => $boms,
-                'products' => $products,
-                'stats' => [
-                    'completedBatches' => $completedBatches,
-                    'totalUnitsProduced' => $totalUnitsProduced,
-                    'totalProductionValuation' => $totalProductionValuation,
-                    'avgYieldEfficiency' => $avgYieldEfficiency,
-                ],
-            ],
+            'data' => $this->buildProductionPayload($mfg),
         ]);
     }
 
     /**
-     * API: Create and Complete a Production Batch
+     * API: Create / Post a Multi-Output Production Batch
      */
-    public function apiCreateProductionOrder(Request $request): JsonResponse
+    public function apiCreateProductionOrder(Request $request, ManufacturingService $mfg): JsonResponse
     {
         $validated = $request->validate([
             'bill_of_materials_id' => 'required|exists:bom_header,id',
@@ -2212,251 +3116,170 @@ class InventoryController extends Controller
             'actual_quantity' => 'nullable|numeric|min:0.01',
             'production_date' => 'required|date',
             'expiry_date' => 'nullable|date',
-            'kitchen_station' => 'nullable|string|max:100',
+            'kitchen_station' => 'nullable|string|max:120',
+            'work_center' => 'nullable|string|max:120',
+            'destination_location_id' => 'nullable|string|max:64',
+            'subcontractor_vendor_id' => 'nullable|integer',
+            'allocation_method' => 'nullable|string|in:FIXED_PCT,WEIGHT,NRV,SHARED_GRADE',
+            'execution_mode' => 'nullable|string|in:BACKFLUSH,MANUAL_ISSUE',
+            'target_status' => 'nullable|string|in:PLANNED,IN_PROGRESS,QC_HOLD,COMPLETED',
+            'qc_hold_required' => 'nullable|boolean',
+            'labor_cost' => 'nullable|numeric|min:0',
+            'overhead_cost' => 'nullable|numeric|min:0',
+            'downtime_minutes' => 'nullable|integer|min:0',
+            'downtime_reason' => 'nullable|string|max:160',
+            'scrap_reason' => 'nullable|string|max:120',
             'produced_by' => 'required|string|max:255',
             'verified_by' => 'nullable|string|max:255',
             'proceed_with_shortage' => 'nullable|boolean',
             'quality_notes' => 'nullable|string|max:1000',
+            'qc_metrics' => 'nullable|array',
+            'components' => 'nullable|array',
+            'components.*.raw_item_id' => 'required_with:components|integer|exists:item_master,id',
+            'components.*.uom' => 'nullable|string|max:50',
+            'components.*.required_qty' => 'nullable|numeric|min:0',
+            'components.*.actual_consumed_qty' => 'nullable|numeric|min:0',
+            'components.*.bom_standard_qty' => 'nullable|numeric|min:0',
+            'components.*.source_lot_number' => 'nullable|string|max:120',
+            'components.*.variant_sku' => 'nullable|string|max:120',
+            'components.*.variant_name' => 'nullable|string|max:160',
+            'components.*.variant_group' => 'nullable|string|max:80',
+            'components.*.is_substitute' => 'nullable|boolean',
+            'components.*.notes' => 'nullable|string|max:500',
+            'outputs' => 'nullable|array',
+            'outputs.*.output_type' => 'required_with:outputs|string|in:PRIMARY,QUALITY_GRADE,CO_PRODUCT,BY_PRODUCT,SCRAP',
+            'outputs.*.output_item_id' => 'nullable|integer|exists:item_master,id',
+            'outputs.*.grade_label' => 'nullable|string|max:60',
+            'outputs.*.uom' => 'nullable|string|max:50',
+            'outputs.*.expected_quantity' => 'nullable|numeric|min:0',
+            'outputs.*.output_quantity' => 'required_with:outputs|numeric|min:0',
+            'outputs.*.output_scrap_quantity' => 'nullable|numeric|min:0',
+            'outputs.*.cost_allocation_pct' => 'nullable|numeric|min:0|max:100',
+            'outputs.*.salvage_unit_value' => 'nullable|numeric|min:0',
+            'outputs.*.disposal_cost' => 'nullable|numeric|min:0',
+            'outputs.*.disposition' => 'nullable|string|in:INVENTORY,QC_HOLD,RECYCLE,WASTE_DISPOSAL',
+            'outputs.*.scrap_reason_code' => 'nullable|string|max:80',
+            'outputs.*.catch_weight_kg' => 'nullable|numeric|min:0',
         ]);
 
-        $bom = BillOfMaterials::with(['items.rawItem', 'finishedItem'])->findOrFail($validated['bill_of_materials_id']);
-        $plannedQty = (float) $validated['planned_quantity'];
-        $actualQty = (float) ($validated['actual_quantity'] ?? $plannedQty);
-        $baseYield = (float) ($bom->yield_quantity ?: 1.0);
-        $scale = $baseYield > 0 ? ($plannedQty / $baseYield) : 1.0;
-
-        // Check raw material availability
-        $shortages = [];
-        foreach ($bom->items as $item) {
-            $raw = $item->rawItem;
-            if (!$raw) continue;
-            $required = $scale * (float) $item->quantity;
-            $available = (float) $raw->current_stock;
-            if ($required > $available) {
-                $shortages[] = [
-                    'item_id' => $raw->id,
-                    'sku' => $raw->sku,
-                    'name' => $raw->name,
-                    'uom' => $raw->uom,
-                    'required_qty' => round($required, 4),
-                    'available_stock' => round($available, 4),
-                    'deficit' => round($required - $available, 4),
-                ];
-            }
-        }
-
-        $proceedWithShortage = !empty($validated['proceed_with_shortage']);
-        if (!empty($shortages) && !$proceedWithShortage) {
+        try {
+            $result = $mfg->createBatch($validated, auth()->user()?->name ?? $validated['produced_by']);
+        } catch (\InvalidArgumentException $e) {
             return response()->json([
                 'success' => false,
-                'has_shortage' => true,
-                'shortages' => $shortages,
-                'message' => 'Raw material shortage detected for ' . count($shortages) . ' ingredient(s).',
+                'message' => $e->getMessage(),
             ], 422);
         }
 
-        return DB::transaction(function () use ($validated, $bom, $plannedQty, $actualQty, $scale, $shortages, $proceedWithShortage) {
-            $yearMonth = date('Ymd');
-            $count = ProductionOrder::whereDate('created_at', date('Y-m-d'))->count() + 1;
-            $productionNumber = sprintf('PRD-%s-%04d', $yearMonth, $count);
-            $batchLotNumber = sprintf('LOT-PRD-%s-%04d', $yearMonth, $count);
-
-            $finishedItem = InventoryItem::where('id', $bom->finished_item_id)->lockForUpdate()->firstOrFail();
-
-            $totalRawCost = 0.0;
-            $laborCost = (float) $bom->labor_cost * $scale;
-            $overheadCost = (float) $bom->overhead_cost * $scale;
-
-            // Pre-calculate expiry date if not provided
-            $productionDate = $validated['production_date'];
-            $expiryDate = $validated['expiry_date'] ?? null;
-            if (!$expiryDate && $bom->shelf_life_days > 0) {
-                $expiryDate = date('Y-m-d', strtotime("+{$bom->shelf_life_days} days", strtotime($productionDate)));
-            }
-
-            $efficiencyPercent = $plannedQty > 0 ? round(($actualQty / $plannedQty) * 100, 2) : 100.00;
-
-            // Shortage notes string
-            $shortageNotes = null;
-            if (!empty($shortages)) {
-                $shortageNotes = implode(', ', array_map(function ($s) {
-                    return "{$s['name']} (Deficit: -{$s['deficit']} {$s['uom']})";
-                }, $shortages));
-            }
-
-            $order = ProductionOrder::create([
-                'production_number' => $productionNumber,
-                'batch_lot_number' => $batchLotNumber,
-                'finished_item_id' => $finishedItem->id,
-                'bill_of_materials_id' => $bom->id,
-                'sku' => $finishedItem->sku,
-                'item_name' => $finishedItem->name,
-                'uom' => $finishedItem->uom,
-                'status' => 'COMPLETED',
-                'kitchen_station' => $validated['kitchen_station'] ?? 'Central Commissary - Prep Kitchen',
-                'planned_quantity' => $plannedQty,
-                'actual_quantity' => $actualQty,
-                'yield_efficiency_percent' => $efficiencyPercent,
-                'total_raw_cost' => 0.00,
-                'labor_cost' => $laborCost,
-                'overhead_cost' => $overheadCost,
-                'total_production_cost' => 0.00,
-                'unit_production_cost' => 0.00,
-                'production_date' => $productionDate,
-                'expiry_date' => $expiryDate,
-                'produced_by' => $validated['produced_by'],
-                'verified_by' => $validated['verified_by'] ?? null,
-                'proceed_with_shortage' => $proceedWithShortage,
-                'shortage_notes' => $shortageNotes,
-                'quality_notes' => $validated['quality_notes'] ?? null,
-            ]);
-
-            $branchCtx = app(CompanyBranchContext::class);
-            $activeBranch = $branchCtx->getActiveBranch();
-            $branchId = $activeBranch ? (int) $activeBranch->branch_id : null;
-            $companyId = $activeBranch?->company_id !== null ? (int) $activeBranch->company_id : null;
-            $branchStockSvc = app(BranchStockService::class);
-
-            // Deduct raw ingredients
-            foreach ($bom->items as $bomItem) {
-                $rawItem = InventoryItem::where('id', $bomItem->raw_item_id)->lockForUpdate()->firstOrFail();
-                $consumedQty = $scale * (float) $bomItem->quantity;
-                $unitCost = (float) $rawItem->cost_price;
-                $lineCost = $consumedQty * $unitCost;
-                $totalRawCost += $lineCost;
-
-                $beforeStock = (float) $rawItem->current_stock;
-                $afterStock = $beforeStock - $consumedQty;
-                $rawItem->current_stock = $afterStock;
-                $rawItem->save();
-
-                if ($branchId !== null) {
-                    $branchStockSvc->adjustBranchOnHand($branchId, (int) $rawItem->id, -$consumedQty, $unitCost, $companyId);
-                }
-
-                $isItemShortage = $consumedQty > $beforeStock;
-
-                ProductionOrderItem::create([
-                    'production_order_id' => $order->id,
-                    'raw_item_id' => $rawItem->id,
-                    'sku' => $rawItem->sku,
-                    'item_name' => $rawItem->name,
-                    'uom' => $rawItem->uom,
-                    'bom_standard_qty' => $bomItem->quantity,
-                    'required_qty' => $consumedQty,
-                    'actual_consumed_qty' => $consumedQty,
-                    'available_stock_before' => $beforeStock,
-                    'is_shortage' => $isItemShortage,
-                    'unit_cost' => $unitCost,
-                    'total_cost' => $lineCost,
-                ]);
-
-                // Append to immutable Stock Ledger (SUBTRACTION / PRODUCTION_OUT)
-                StockLedger::create([
-                    'transaction_uuid' => (string) Str::uuid(),
-                    'branch_id' => $branchId,
-                    'sku' => $rawItem->sku,
-                    'inventory_item_id' => $rawItem->id,
-                    'item_name' => $rawItem->name,
-                    'transaction_type' => 'PRODUCTION_OUT',
-                    'reference_type' => 'production_orders',
-                    'reference_id' => $order->id,
-                    'reference_no' => $productionNumber,
-                    'before_quantity' => $beforeStock,
-                    'quantity_change' => -$consumedQty,
-                    'after_quantity' => $afterStock,
-                    'unit_cost' => $unitCost,
-                    'total_value' => $lineCost,
-                    'batch_lot_no' => $batchLotNumber,
-                    'expiry_date' => null,
-                    'storage_location' => $rawItem->storage_location ?? 'Prep Kitchen',
-                    'performed_by' => $validated['produced_by'],
-                    'notes' => "Consumed in Production Batch #{$productionNumber} ({$batchLotNumber}) for {$finishedItem->name}",
-                ]);
-            }
-
-            // Calculate total and unit production cost
-            $totalProductionCost = $totalRawCost + $laborCost + $overheadCost;
-            $unitProductionCost = $actualQty > 0 ? ($totalProductionCost / $actualQty) : 0.00;
-
-            // Increment finished item stock (ADDITION / PRODUCTION_IN)
-            $finBeforeStock = (float) $finishedItem->current_stock;
-            $finAfterStock = $finBeforeStock + $actualQty;
-            $finishedItem->current_stock = $finAfterStock;
-            if ($unitProductionCost > 0) {
-                $finishedItem->cost_price = $unitProductionCost;
-            }
-            $finishedItem->save();
-
-            if ($branchId !== null) {
-                $branchStockSvc->adjustBranchOnHand($branchId, (int) $finishedItem->id, +$actualQty, $unitProductionCost, $companyId);
-            }
-
-            // Append to immutable Stock Ledger (ADDITION / PRODUCTION_IN)
-            StockLedger::create([
-                'transaction_uuid' => (string) Str::uuid(),
-                'branch_id' => $branchId,
-                'sku' => $finishedItem->sku,
-                'inventory_item_id' => $finishedItem->id,
-                'item_name' => $finishedItem->name,
-                'transaction_type' => 'PRODUCTION_IN',
-                'reference_type' => 'production_orders',
-                'reference_id' => $order->id,
-                'reference_no' => $productionNumber,
-                'before_quantity' => $finBeforeStock,
-                'quantity_change' => +$actualQty,
-                'after_quantity' => $finAfterStock,
-                'unit_cost' => $unitProductionCost,
-                'total_value' => $totalProductionCost,
-                'batch_lot_no' => $batchLotNumber,
-                'expiry_date' => $expiryDate,
-                'storage_location' => $finishedItem->storage_location ?? 'Main Storage / Finished Goods',
-                'performed_by' => $validated['produced_by'],
-                'notes' => "Output yield from Production Batch #{$productionNumber} ({$batchLotNumber})",
-            ]);
-
-            // Update order with computed valuation
-            $order->update([
-                'total_raw_cost' => $totalRawCost,
-                'total_production_cost' => $totalProductionCost,
-                'unit_production_cost' => $unitProductionCost,
-            ]);
-
+        if (!empty($result['has_shortage'])) {
             return response()->json([
-                'success' => true,
-                'message' => "Production batch {$productionNumber} completed successfully. Finished item stock incremented and materials consumed.",
-                'data' => [
-                    'order' => $order->load(['items', 'finishedItem', 'billOfMaterials']),
-                ],
-            ]);
-        });
+                'success' => false,
+                'has_shortage' => true,
+                'shortages' => $result['shortages'],
+                'message' => 'Raw material shortage detected for ' . count($result['shortages']) . ' ingredient(s).',
+            ], 422);
+        }
+
+        if (!empty($result['touched_item_ids'])) {
+            $this->recalculateBomsForItemIds($result['touched_item_ids']);
+        }
+
+        $order = $result['order'];
+        return response()->json([
+            'success' => true,
+            'message' => "Production batch {$order->production_number} saved ({$order->status}).",
+            'data' => [
+                'order' => $order,
+            ],
+        ]);
     }
 
     /**
-     * API: Cancel a Production Batch
+     * API: Transition Work Order Lifecycle (START, COMPLETE, RELEASE_QC, REGRADE_OUTPUT, CANCEL)
      */
-    public function apiCancelProductionOrder(Request $request): JsonResponse
+    public function apiTransitionProductionOrder(Request $request, int $id, ManufacturingService $mfg): JsonResponse
+    {
+        $validated = $request->validate([
+            'action' => 'required|string|in:START,COMPLETE,RELEASE_QC,REGRADE_OUTPUT,CANCEL',
+            'qc_hold_required' => 'nullable|boolean',
+            'verified_by' => 'nullable|string|max:255',
+            'quality_notes' => 'nullable|string|max:1000',
+            'qc_metrics' => 'nullable|array',
+            'source_output_id' => 'nullable|string|max:64',
+            'regrade_quantity' => 'nullable|numeric|gt:0',
+            'target_item_id' => 'nullable|integer|exists:item_master,id',
+            'target_grade_label' => 'nullable|string|max:60',
+            'target_unit_cost' => 'nullable|numeric|min:0',
+        ]);
+
+        try {
+            $result = $mfg->transitionBatch($id, $validated, auth()->user()?->name ?? 'System QA');
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        if (!empty($result['touched_item_ids'])) {
+            $this->recalculateBomsForItemIds($result['touched_item_ids']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Batch {$result['order']->production_number} updated ({$validated['action']}).",
+            'data' => [
+                'order' => $result['order'],
+            ],
+        ]);
+    }
+
+    /**
+     * API: Bidirectional Lot Traceability Lookup
+     */
+    public function apiTraceProductionLot(Request $request, ManufacturingService $mfg): JsonResponse
+    {
+        $lot = (string) $request->query('lot', '');
+        return response()->json([
+            'success' => true,
+            'data' => $mfg->traceLot($lot),
+        ]);
+    }
+
+    /**
+     * API: Cancel a Production Batch (supports atomic stock reversal via ManufacturingService)
+     */
+    public function apiCancelProductionOrder(Request $request, ManufacturingService $mfg): JsonResponse
     {
         $validated = $request->validate([
             'production_order_id' => 'required|exists:work_order_header,id',
             'reason' => 'nullable|string|max:255',
         ]);
 
-        $order = ProductionOrder::findOrFail($validated['production_order_id']);
-        if ($order->status === 'COMPLETED') {
+        try {
+            $res = $mfg->transitionBatch(
+                (int) $validated['production_order_id'],
+                ['action' => 'CANCEL'],
+                auth()->user()?->name ?? 'Supervisor'
+            );
+            $order = $res['order'];
+            if (!empty($validated['reason'])) {
+                $order->quality_notes = ($order->quality_notes ? $order->quality_notes . ' | ' : '') . 'Cancelled: ' . $validated['reason'];
+                $order->save();
+            }
+            if (!empty($res['touched_item_ids'])) {
+                $this->recalculateBomsForItemIds($res['touched_item_ids']);
+            }
+        } catch (\InvalidArgumentException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Completed production orders cannot be cancelled directly as stock has already been mutated.',
+                'message' => $e->getMessage(),
             ], 422);
         }
 
-        $order->status = 'CANCELLED';
-        $order->quality_notes = ($order->quality_notes ? $order->quality_notes . ' | ' : '') . 'Cancelled: ' . ($validated['reason'] ?? 'Cancelled by supervisor');
-        $order->save();
-
         return response()->json([
             'success' => true,
-            'message' => "Production Order {$order->production_number} has been cancelled.",
+            'message' => "Production Order {$order->production_number} has been cancelled and stock reversed.",
             'data' => ['order' => $order],
         ]);
     }
@@ -2791,65 +3614,377 @@ class InventoryController extends Controller
     /**
      * Configuration Module 1: Warehouse & Storage Area
      */
-    public function warehouseStorageAreas(): View
+    public function warehouseStorageAreas(InventoryWarehouseService $whService): View
     {
+        $branchCtx = app(CompanyBranchContext::class);
+        $scopedBranchIds = $whService->resolveScopedBranchIds();
+        $branches = CanonicalBranch::active()
+            ->when(!empty($scopedBranchIds), fn ($q) => $q->whereIn('branch_id', $scopedBranchIds))
+            ->orderBy('branch_name')
+            ->get(['branch_id', 'branch_name', 'branch_code']);
+        $activeBranch = $branchCtx->getActiveBranch();
+
         return view('inventory.warehouse-storage', [
-            'initialWarehouses' => $this->getDefaultWarehousesPayload(),
-            'initialStorageAreas' => $this->getDefaultStorageAreasPayload(),
+            'initialWarehouses' => $whService->getScopedWarehousesPayload(),
+            'initialStorageAreas' => $whService->getScopedStorageAreasPayload(),
             'initialBoundaryAreas' => $this->getDefaultBoundaryAreasPayload(),
+            'branches' => $branches,
+            'activeBranchId' => $activeBranch ? (int) $activeBranch->branch_id : ($branches->first()?->branch_id ?? null),
         ]);
     }
 
     /**
      * Configuration Module 2: Movement Type & Supply Flows
      */
-    public function movementSupplyFlows(): View
+    public function movementSupplyFlows(InventoryWarehouseService $whService): View
     {
-        $categories = InventoryCategory::orderBy('name')->pluck('name')->values()->toArray();
-        if (empty($categories)) {
-            $categories = ['Dry Goods & Grains', 'Chilled & Dairy', 'Frozen Proteins', 'Beverages & Syrups', 'Packaging & Disposables'];
-        }
+        $branchCtx = app(CompanyBranchContext::class);
+        $scopedBranchIds = $whService->resolveScopedBranchIds();
+        $branches = CanonicalBranch::active()
+            ->when(!empty($scopedBranchIds), fn ($q) => $q->whereIn('branch_id', $scopedBranchIds))
+            ->orderBy('branch_name')
+            ->get(['branch_id', 'branch_name', 'branch_code']);
+        $activeBranch = $branchCtx->getActiveBranch();
 
+        $categories = InventoryCategory::orderBy('name')->pluck('name')->values()->toArray();
         $products = InventoryItem::orderBy('name')
             ->limit(50)
             ->get(['sku', 'name', 'category'])
             ->toArray();
 
         return view('inventory.movement-supply-flows', [
-            'initialWarehouses' => $this->getDefaultWarehousesPayload(),
-            'initialStorageAreas' => $this->getDefaultStorageAreasPayload(),
+            'initialWarehouses' => $whService->getScopedWarehousesPayload(),
+            'initialStorageAreas' => $whService->getScopedStorageAreasPayload(),
             'initialBoundaryAreas' => $this->getDefaultBoundaryAreasPayload(),
-            'initialMovementTypes' => $this->getDefaultMovementTypesPayload(),
-            'initialSupplyFlows' => $this->getDefaultSupplyFlowsPayload(),
-            'initialFlowRules' => $this->getDefaultFlowRulesPayload(),
+            'initialMovementTypes' => $whService->getScopedMovementTypesPayload(),
+            'initialSupplyFlows' => $whService->getScopedSupplyFlowsPayload(),
+            'initialFlowRules' => $whService->getScopedFlowRulesPayload(),
             'initialCategories' => $categories,
             'initialProducts' => $products,
+            'branches' => $branches,
+            'activeBranchId' => $activeBranch ? (int) $activeBranch->branch_id : ($branches->first()?->branch_id ?? null),
         ]);
     }
 
     /**
      * JSON API: Get Warehouses, Physical Storage Areas & Boundary Areas
      */
-    public function apiGetWarehousesAndAreas(): JsonResponse
+    public function apiGetWarehousesAndAreas(InventoryWarehouseService $whService): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'warehouses' => $this->getDefaultWarehousesPayload(),
-            'storageAreas' => $this->getDefaultStorageAreasPayload(),
+            'warehouses' => $whService->getScopedWarehousesPayload(),
+            'storageAreas' => $whService->getScopedStorageAreasPayload(),
             'boundaryAreas' => $this->getDefaultBoundaryAreasPayload(),
+        ]);
+    }
+
+    /**
+     * JSON API: Create or Update Warehouse (Auto-provisions Physical Stock, Virtual Stock & Default Movement Routes)
+     */
+    public function apiSaveWarehouse(Request $request, InventoryWarehouseService $whService): JsonResponse
+    {
+        $validated = $request->validate([
+            'id' => 'nullable|string|max:64',
+            'code' => 'required|string|max:50',
+            'name' => 'required|string|max:180',
+            'branch_id' => 'nullable|integer|exists:branches,branch_id',
+            'address' => 'nullable|string|max:255',
+            'manager' => 'nullable|string|max:120',
+            'phone' => 'nullable|string|max:60',
+            'notes' => 'nullable|string|max:1000',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $code = strtoupper(trim($validated['code']));
+        $branchCtx = app(CompanyBranchContext::class);
+        $branchId = $validated['branch_id'] ?? $branchCtx->getActiveBranch()?->branch_id;
+        $branch = $branchId ? CanonicalBranch::find($branchId) : null;
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+
+        $existing = !empty($validated['id']) ? Warehouse::find($validated['id']) : null;
+
+        if ($existing) {
+            $duplicateCode = Warehouse::where('warehouse_code', $code)
+                ->where('warehouse_id', '!=', $existing->warehouse_id)
+                ->exists();
+            if ($duplicateCode) {
+                return response()->json(['success' => false, 'message' => "Warehouse code \"{$code}\" already exists."], 422);
+            }
+
+            $existing->update([
+                'warehouse_code' => $code,
+                'warehouse_name' => trim($validated['name']),
+                'branch_id' => $branch ? (string) $branch->branch_id : $existing->branch_id,
+                'company_id' => $branch && $branch->company_id ? (string) $branch->company_id : $existing->company_id,
+                'warehouse_address_line_1' => $validated['address'] ?? null,
+                'warehouse_contact_person' => $validated['manager'] ?? null,
+                'warehouse_phone_number' => $validated['phone'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+                'warehouse_is_active' => $isActive,
+                'warehouse_updated_by' => auth()->id() ? (string) auth()->id() : null,
+            ]);
+            $warehouse = $existing->fresh();
+        } else {
+            if (Warehouse::where('warehouse_id', $code)->orWhere('warehouse_code', $code)->exists()) {
+                return response()->json(['success' => false, 'message' => "Warehouse code \"{$code}\" already exists."], 422);
+            }
+
+            $warehouse = Warehouse::create([
+                'warehouse_id' => $code,
+                'warehouse_code' => $code,
+                'warehouse_name' => trim($validated['name']),
+                'warehouse_type' => 'MAIN',
+                'branch_id' => $branch ? (string) $branch->branch_id : null,
+                'company_id' => $branch && $branch->company_id ? (string) $branch->company_id : null,
+                'warehouse_address_line_1' => $validated['address'] ?? null,
+                'warehouse_contact_person' => $validated['manager'] ?? null,
+                'warehouse_phone_number' => $validated['phone'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+                'is_default' => false,
+                'warehouse_is_active' => $isActive,
+                'warehouse_created_by' => auth()->id() ? (string) auth()->id() : null,
+            ]);
+
+            $whService->ensureDefaultLocationsForWarehouse($warehouse);
+            $whService->ensureDefaultMovementRoutesForWarehouse($warehouse);
+        }
+
+        return response()->json([
+            'success' => true,
+            'warehouse_id' => $warehouse->warehouse_id,
+            'warehouses' => $whService->getScopedWarehousesPayload(),
+            'storageAreas' => $whService->getScopedStorageAreasPayload(),
+            'movementTypes' => $whService->getScopedMovementTypesPayload(),
+        ]);
+    }
+
+    /**
+     * JSON API: Delete a non-default Warehouse and its empty locations/routes
+     */
+    public function apiDeleteWarehouse(string $id, InventoryWarehouseService $whService): JsonResponse
+    {
+        $warehouse = Warehouse::findOrFail($id);
+
+        if ($warehouse->is_default) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot delete a branch default warehouse.',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($warehouse) {
+            WarehouseMovementRoute::where('warehouse_id', $warehouse->warehouse_id)->delete();
+            WarehouseLocation::where('warehouse_id', $warehouse->warehouse_id)->delete();
+            $warehouse->delete();
+        });
+
+        return response()->json([
+            'success' => true,
+            'warehouses' => $whService->getScopedWarehousesPayload(),
+            'storageAreas' => $whService->getScopedStorageAreasPayload(),
+            'movementTypes' => $whService->getScopedMovementTypesPayload(),
+        ]);
+    }
+
+    /**
+     * JSON API: Create or Update a Warehouse Storage Location (Physical or Virtual)
+     */
+    public function apiSaveStorageArea(Request $request, InventoryWarehouseService $whService): JsonResponse
+    {
+        $validated = $request->validate([
+            'id' => 'nullable|string|max:80',
+            'warehouse_id' => 'required|string|exists:warehouses,warehouse_id',
+            'parent_id' => 'nullable|string|max:80',
+            'location_kind' => 'required|string|in:Physical,Virtual',
+            'name' => 'required|string|max:160',
+            'code' => 'required|string|max:60',
+            'area_type' => 'nullable|string|max:80',
+            'behavior' => 'nullable|string|max:60',
+            'barcode' => 'nullable|string|max:100',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $code = strtoupper(trim($validated['code']));
+        $kind = $validated['location_kind'];
+        $behavior = $validated['behavior'] ?? ($kind === 'Virtual' ? 'Virtual' : 'Storage');
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+
+        $existing = !empty($validated['id']) ? WarehouseLocation::find($validated['id']) : null;
+
+        if ($existing) {
+            $existing->update([
+                'parent_id' => $validated['parent_id'] ?: null,
+                'location_code' => $code,
+                'location_name' => trim($validated['name']),
+                'zone' => trim($validated['name']),
+                'location_kind' => $kind,
+                'area_type' => $validated['area_type'] ?? ($kind === 'Virtual' ? 'Virtual Location' : 'Zone'),
+                'behavior' => $behavior,
+                'location_type' => strtoupper($behavior),
+                'barcode' => $validated['barcode'] ?: ($validated['warehouse_id'] . '-' . $code),
+                'is_pickable' => $behavior === 'Storage',
+                'location_is_active' => $isActive,
+                'location_updated_by' => auth()->id() ? (string) auth()->id() : null,
+            ]);
+        } else {
+            $locId = 'AREA-' . preg_replace('/[^A-Z0-9-]/', '', $validated['warehouse_id']) . '-' . strtoupper(Str::random(6));
+            WarehouseLocation::create([
+                'location_id' => $locId,
+                'warehouse_id' => $validated['warehouse_id'],
+                'parent_id' => $validated['parent_id'] ?: null,
+                'location_code' => $code,
+                'location_name' => trim($validated['name']),
+                'zone' => trim($validated['name']),
+                'location_kind' => $kind,
+                'area_type' => $validated['area_type'] ?? ($kind === 'Virtual' ? 'Virtual Location' : 'Zone'),
+                'behavior' => $behavior,
+                'location_type' => strtoupper($behavior),
+                'barcode' => $validated['barcode'] ?: ($validated['warehouse_id'] . '-' . $code),
+                'is_pickable' => $behavior === 'Storage',
+                'is_receipt_allowed' => true,
+                'is_quarantine' => false,
+                'is_default' => false,
+                'location_is_active' => $isActive,
+                'location_created_by' => auth()->id() ? (string) auth()->id() : null,
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'storageAreas' => $whService->getScopedStorageAreasPayload(),
+        ]);
+    }
+
+    /**
+     * JSON API: Delete a non-default Warehouse Storage Location and its children
+     */
+    public function apiDeleteStorageArea(string $id, InventoryWarehouseService $whService): JsonResponse
+    {
+        $area = WarehouseLocation::findOrFail($id);
+        if ($area->is_default) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot delete default Stock or Virtual Stock location.',
+            ], 422);
+        }
+
+        $all = WarehouseLocation::where('warehouse_id', $area->warehouse_id)->get(['location_id', 'parent_id', 'is_default']);
+        $toDelete = [$area->location_id];
+        $queue = [$area->location_id];
+
+        while (!empty($queue)) {
+            $curr = array_shift($queue);
+            foreach ($all as $node) {
+                if ($node->parent_id === $curr && !in_array($node->location_id, $toDelete, true)) {
+                    if ($node->is_default) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Cannot delete a parent containing a default location.',
+                        ], 422);
+                    }
+                    $toDelete[] = $node->location_id;
+                    $queue[] = $node->location_id;
+                }
+            }
+        }
+
+        WarehouseLocation::whereIn('location_id', $toDelete)->delete();
+
+        return response()->json([
+            'success' => true,
+            'storageAreas' => $whService->getScopedStorageAreasPayload(),
         ]);
     }
 
     /**
      * JSON API: Get Movement Types, Supply Flows & Flow Rules
      */
-    public function apiGetMovementSupplyFlows(): JsonResponse
+    public function apiGetMovementSupplyFlows(InventoryWarehouseService $whService): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'movementTypes' => $this->getDefaultMovementTypesPayload(),
-            'supplyFlows' => $this->getDefaultSupplyFlowsPayload(),
-            'flowRules' => $this->getDefaultFlowRulesPayload(),
+            'movementTypes' => $whService->getScopedMovementTypesPayload(),
+            'supplyFlows' => $whService->getScopedSupplyFlowsPayload(),
+            'flowRules' => $whService->getScopedFlowRulesPayload(),
+        ]);
+    }
+
+    /**
+     * JSON API: Create or Update a Warehouse Stock Movement Route
+     */
+    public function apiSaveMovementRoute(Request $request, InventoryWarehouseService $whService): JsonResponse
+    {
+        $validated = $request->validate([
+            'id' => 'nullable|string|max:80',
+            'code' => 'required|string|max:60',
+            'name' => 'required|string|max:180',
+            'warehouse_id' => 'required|string|exists:warehouses,warehouse_id',
+            'operation_kind' => 'required|string|max:80',
+            'stock_effect' => 'required|string|max:60',
+            'route_preset' => 'nullable|string|max:80',
+            'steps' => 'required|array|min:1',
+            'categories' => 'nullable|array',
+            'is_active' => 'nullable|boolean',
+        ]);
+
+        $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : true;
+
+        $existing = !empty($validated['id']) ? WarehouseMovementRoute::find($validated['id']) : null;
+
+        if ($existing) {
+            $existing->update([
+                'code' => strtoupper(trim($validated['code'])),
+                'name' => trim($validated['name']),
+                'warehouse_id' => $warehouse->warehouse_id,
+                'branch_id' => $warehouse->branch_id !== null ? (int) $warehouse->branch_id : null,
+                'company_id' => $warehouse->company_id !== null ? (int) $warehouse->company_id : null,
+                'operation_kind' => $validated['operation_kind'],
+                'stock_effect' => $validated['stock_effect'],
+                'route_preset' => $validated['route_preset'] ?? 'Custom Route',
+                'steps' => $validated['steps'],
+                'categories' => $validated['categories'] ?? [],
+                'is_active' => $isActive,
+            ]);
+            $route = $existing->fresh();
+        } else {
+            $routeId = 'MT-' . preg_replace('/[^A-Z0-9-]/', '', $warehouse->warehouse_id) . '-' . strtoupper(Str::random(6));
+            $route = WarehouseMovementRoute::create([
+                'id' => $routeId,
+                'code' => strtoupper(trim($validated['code'])),
+                'name' => trim($validated['name']),
+                'warehouse_id' => $warehouse->warehouse_id,
+                'branch_id' => $warehouse->branch_id !== null ? (int) $warehouse->branch_id : null,
+                'company_id' => $warehouse->company_id !== null ? (int) $warehouse->company_id : null,
+                'operation_kind' => $validated['operation_kind'],
+                'stock_effect' => $validated['stock_effect'],
+                'route_preset' => $validated['route_preset'] ?? 'Custom Route',
+                'steps' => $validated['steps'],
+                'categories' => $validated['categories'] ?? [],
+                'is_default' => false,
+                'is_active' => $isActive,
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'route_id' => $route->id,
+            'movementTypes' => $whService->getScopedMovementTypesPayload(),
+        ]);
+    }
+
+    /**
+     * JSON API: Delete a Stock Movement Route
+     */
+    public function apiDeleteMovementRoute(string $id, InventoryWarehouseService $whService): JsonResponse
+    {
+        $route = WarehouseMovementRoute::findOrFail($id);
+        $route->delete();
+
+        return response()->json([
+            'success' => true,
+            'movementTypes' => $whService->getScopedMovementTypesPayload(),
         ]);
     }
 
@@ -2897,500 +4032,27 @@ class InventoryController extends Controller
 
     public static function getDefaultWarehousesPayload(): array
     {
-        return [
-            [
-                'id' => 'WH-MAIN',
-                'code' => 'WH-MAIN',
-                'name' => 'Central Commissary & Dry Warehouse',
-                'address' => 'Bldg 4 Industrial Logistics Park, Pasig Blvd, Metro Manila',
-                'is_active' => true,
-                'created_at' => '2026-01-10',
-            ],
-            [
-                'id' => 'WH-COLD',
-                'code' => 'WH-COLD',
-                'name' => 'North Cold-Chain & Perishables Hub',
-                'address' => 'Cold Storage Complex C-2, Mindanao Ave, Quezon City',
-                'is_active' => true,
-                'created_at' => '2026-02-04',
-            ],
-            [
-                'id' => 'WH-BGC',
-                'code' => 'WH-BGC',
-                'name' => 'BGC Flagship Back-of-House Storeroom',
-                'address' => 'High Street South Block, Bonifacio Global City, Taguig',
-                'is_active' => true,
-                'created_at' => '2026-03-15',
-            ],
-        ];
+        return app(InventoryWarehouseService::class)->getScopedWarehousesPayload();
     }
 
     public static function getDefaultStorageAreasPayload(): array
     {
-        return [
-            // WH-MAIN Default Stock (Physical + Virtual) & Nested Storage Areas
-            ['id' => 'AREA-MAIN-STK', 'warehouse_id' => 'WH-MAIN', 'parent_id' => null, 'location_kind' => 'Physical', 'name' => 'Stock Zone A (Dry Goods)', 'code' => 'ZONE-A', 'area_type' => 'Zone', 'behavior' => 'Storage', 'barcode' => 'WH-MAIN-ZONE-A', 'stock_qty' => 0, 'is_active' => true, 'is_default' => true],
-            ['id' => 'AREA-MAIN-AA', 'warehouse_id' => 'WH-MAIN', 'parent_id' => 'AREA-MAIN-STK', 'location_kind' => 'Physical', 'name' => 'Aisle A — Bulk Staples & Coffee', 'code' => 'AISLE-A', 'area_type' => 'Aisle', 'behavior' => 'Storage', 'barcode' => 'WH-MAIN-ZA-AA', 'stock_qty' => 0, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-MAIN-RA', 'warehouse_id' => 'WH-MAIN', 'parent_id' => 'AREA-MAIN-AA', 'location_kind' => 'Physical', 'name' => 'Rack A1 (Upper & Lower Tiers)', 'code' => 'RACK-A1', 'area_type' => 'Rack', 'behavior' => 'Storage', 'barcode' => 'WH-MAIN-ZA-AA-RA1', 'stock_qty' => 0, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-MAIN-B01', 'warehouse_id' => 'WH-MAIN', 'parent_id' => 'AREA-MAIN-RA', 'location_kind' => 'Physical', 'name' => 'Bin A1-01 (Arabica Beans)', 'code' => 'BIN-A1-01', 'area_type' => 'Bin', 'behavior' => 'Storage', 'barcode' => 'WH-MAIN-ZA-RA1-B01', 'stock_qty' => 140, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-MAIN-B02', 'warehouse_id' => 'WH-MAIN', 'parent_id' => 'AREA-MAIN-RA', 'location_kind' => 'Physical', 'name' => 'Bin A1-02 (Specialty Syrups)', 'code' => 'BIN-A1-02', 'area_type' => 'Bin', 'behavior' => 'Storage', 'barcode' => 'WH-MAIN-ZA-RA1-B02', 'stock_qty' => 85, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-MAIN-B03', 'warehouse_id' => 'WH-MAIN', 'parent_id' => 'AREA-MAIN-RA', 'location_kind' => 'Physical', 'name' => 'Bin A1-03 (Spare Dry Bin)', 'code' => 'BIN-A1-03', 'area_type' => 'Bin', 'behavior' => 'Storage', 'barcode' => 'WH-MAIN-ZA-RA1-B03', 'stock_qty' => 0, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-MAIN-QC', 'warehouse_id' => 'WH-MAIN', 'parent_id' => null, 'location_kind' => 'Physical', 'name' => 'Inbound QA & Inspection Bench', 'code' => 'QA-BENCH-01', 'area_type' => 'Packing Table', 'behavior' => 'Staging', 'barcode' => 'WH-MAIN-QA-B01', 'stock_qty' => 15, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-MAIN-PACK', 'warehouse_id' => 'WH-MAIN', 'parent_id' => null, 'location_kind' => 'Physical', 'name' => 'Outbound Packing & Kitting Table', 'code' => 'PACK-TBL-01', 'area_type' => 'Packing Table', 'behavior' => 'Staging', 'barcode' => 'WH-MAIN-PACK-01', 'stock_qty' => 24, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-MAIN-VSTK', 'warehouse_id' => 'WH-MAIN', 'parent_id' => null, 'location_kind' => 'Virtual', 'name' => 'Virtual Stock Location (Main Ledger)', 'code' => 'VRT-STOCK', 'area_type' => 'Virtual Location', 'behavior' => 'Virtual', 'barcode' => 'WH-MAIN-VRT-STK', 'stock_qty' => 0, 'is_active' => true, 'is_default' => true],
-            ['id' => 'AREA-MAIN-VADJ', 'warehouse_id' => 'WH-MAIN', 'parent_id' => null, 'location_kind' => 'Virtual', 'name' => 'Virtual Inventory Adjustment / Scrap', 'code' => 'VRT-ADJ', 'area_type' => 'Virtual Loss / Adj', 'behavior' => 'Virtual', 'barcode' => 'WH-MAIN-VRT-ADJ', 'stock_qty' => 0, 'is_active' => true, 'is_default' => false],
-
-            // WH-COLD Default Stock (Physical + Virtual) & Nested Areas
-            ['id' => 'AREA-COLD-STK', 'warehouse_id' => 'WH-COLD', 'parent_id' => null, 'location_kind' => 'Physical', 'name' => 'Stock Zone (Walk-In Freezer -18°C)', 'code' => 'ZONE-FREEZE', 'area_type' => 'Zone', 'behavior' => 'Storage', 'barcode' => 'WH-COLD-STK-ZONE', 'stock_qty' => 0, 'is_active' => true, 'is_default' => true],
-            ['id' => 'AREA-COLD-R1', 'warehouse_id' => 'WH-COLD', 'parent_id' => 'AREA-COLD-STK', 'location_kind' => 'Physical', 'name' => 'Stainless Rack F1', 'code' => 'RACK-F1', 'area_type' => 'Rack', 'behavior' => 'Storage', 'barcode' => 'WH-COLD-ZF-RF1', 'stock_qty' => 0, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-COLD-B01', 'warehouse_id' => 'WH-COLD', 'parent_id' => 'AREA-COLD-R1', 'location_kind' => 'Physical', 'name' => 'Bin F1-01 (Prime Beef Cuts)', 'code' => 'BIN-F1-01', 'area_type' => 'Bin', 'behavior' => 'Storage', 'barcode' => 'WH-COLD-ZF-RF1-B01', 'stock_qty' => 62, 'is_active' => true, 'is_default' => false],
-            ['id' => 'AREA-COLD-VSTK', 'warehouse_id' => 'WH-COLD', 'parent_id' => null, 'location_kind' => 'Virtual', 'name' => 'Virtual Cold Stock Location', 'code' => 'VRT-STOCK', 'area_type' => 'Virtual Location', 'behavior' => 'Virtual', 'barcode' => 'WH-COLD-VRT-STK', 'stock_qty' => 0, 'is_active' => true, 'is_default' => true],
-
-            // WH-BGC Default Stock (Physical + Virtual)
-            ['id' => 'AREA-BGC-STK', 'warehouse_id' => 'WH-BGC', 'parent_id' => null, 'location_kind' => 'Physical', 'name' => 'Stock Zone (BOH Dry & Line Pantry)', 'code' => 'ZONE-BOH', 'area_type' => 'Zone', 'behavior' => 'Storage', 'barcode' => 'WH-BGC-STK-ZONE', 'stock_qty' => 95, 'is_active' => true, 'is_default' => true],
-            ['id' => 'AREA-BGC-VSTK', 'warehouse_id' => 'WH-BGC', 'parent_id' => null, 'location_kind' => 'Virtual', 'name' => 'Virtual BGC Stock Location', 'code' => 'VRT-STOCK', 'area_type' => 'Virtual Location', 'behavior' => 'Virtual', 'barcode' => 'WH-BGC-VRT-STK', 'stock_qty' => 0, 'is_active' => true, 'is_default' => true],
-        ];
+        return app(InventoryWarehouseService::class)->getScopedStorageAreasPayload();
     }
 
     public static function getDefaultMovementTypesPayload(): array
     {
-        return [
-            [
-                'id' => 'MT-MAIN-RCV',
-                'code' => 'WH-MAIN-IN',
-                'name' => 'Vendor Goods Receipt (Dry Goods)',
-                'warehouse_id' => 'WH-MAIN',
-                'operation_kind' => 'Inbound Receipt',
-                'stock_effect' => 'Receipt',
-                'route_preset' => '2-Step Staged',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Receive at Dock',
-                        'from_area' => 'Supplier / Vendor Origin (Boundary)',
-                        'to_area' => 'Receiving Dock',
-                        'scan_source' => false,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => true,
-                    ],
-                    [
-                        'step_no' => 2,
-                        'name' => 'Put Away to Storage',
-                        'from_area' => 'Receiving Dock',
-                        'to_area' => 'Stock Zone A (Dry Goods)',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => false,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'MT-COLD-QA-RCV',
-                'code' => 'WH-COLD-QA',
-                'name' => 'Cold-Chain Meat & Dairy Inbound with QA',
-                'warehouse_id' => 'WH-COLD',
-                'operation_kind' => 'Inbound Receipt',
-                'stock_effect' => 'Receipt',
-                'route_preset' => '3-Step Quality Check',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Receive at Airlock',
-                        'from_area' => 'Supplier / Vendor Origin (Boundary)',
-                        'to_area' => 'Receiving Dock (Chilled Airlock)',
-                        'scan_source' => false,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => true,
-                    ],
-                    [
-                        'step_no' => 2,
-                        'name' => 'Quality Check & Temp Probe',
-                        'from_area' => 'Receiving Dock (Chilled Airlock)',
-                        'to_area' => 'Inbound QA & Inspection Bench',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => true,
-                    ],
-                    [
-                        'step_no' => 3,
-                        'name' => 'Put Away to Freezer',
-                        'from_area' => 'Inbound QA & Inspection Bench',
-                        'to_area' => 'Stock Zone (Walk-In Freezer -18°C)',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => false,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'MT-BGC-DIRECT-RCV',
-                'code' => 'WH-BGC-DIR',
-                'name' => 'BGC Store Direct Pantry Delivery',
-                'warehouse_id' => 'WH-BGC',
-                'operation_kind' => 'Inbound Receipt',
-                'stock_effect' => 'Receipt',
-                'route_preset' => '1-Step Direct',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Direct Kitchen Delivery',
-                        'from_area' => 'Supplier / Vendor Origin (Boundary)',
-                        'to_area' => 'Stock Zone (BOH Dry & Line Pantry)',
-                        'scan_source' => false,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => true,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'MT-KITCHEN-DIRECT',
-                'code' => 'WH-KITCHEN-OUT',
-                'name' => 'Direct Kitchen Line Issue (1-Step)',
-                'warehouse_id' => 'WH-MAIN',
-                'operation_kind' => 'Outbound Dispatch',
-                'stock_effect' => 'Dispatch',
-                'route_preset' => '1-Step Direct',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Issue from Storage to Kitchen Line',
-                        'from_area' => 'Stock Zone A (Dry Goods)',
-                        'to_area' => 'Main Kitchen - Hot Line (Saute & Grill)',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => false,
-                        'auto_print_label' => false,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'MT-MAIN-DISPATCH',
-                'code' => 'WH-MAIN-OUT',
-                'name' => 'Branch Store Daily Delivery Dispatch',
-                'warehouse_id' => 'WH-MAIN',
-                'operation_kind' => 'Outbound Dispatch',
-                'stock_effect' => 'Dispatch',
-                'route_preset' => '2-Step Staged',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Pick from Bins to Packing Table',
-                        'from_area' => 'Stock Zone A (Dry Goods)',
-                        'to_area' => 'Outbound Packing & Kitting Table',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => false,
-                    ],
-                    [
-                        'step_no' => 2,
-                        'name' => 'Dispatch to Branch Logistics',
-                        'from_area' => 'Outbound Packing & Kitting Table',
-                        'to_area' => 'Customer / Branch Destination (Boundary)',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => false,
-                        'auto_print_label' => true,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'MT-MAIN-PPS',
-                'code' => 'WH-MAIN-PPS',
-                'name' => 'Full Pick, Pack & Ship Fulfillment (3-Step)',
-                'warehouse_id' => 'WH-MAIN',
-                'operation_kind' => 'Outbound Dispatch',
-                'stock_effect' => 'Dispatch',
-                'route_preset' => '3-Step Pick-Pack-Ship',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Pick from Storage Bins',
-                        'from_area' => 'Stock Zone A (Dry Goods)',
-                        'to_area' => 'Picking Staging Cage',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => false,
-                    ],
-                    [
-                        'step_no' => 2,
-                        'name' => 'Pack & Kitting Verification',
-                        'from_area' => 'Picking Staging Cage',
-                        'to_area' => 'Outbound Packing & Kitting Table',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => true,
-                    ],
-                    [
-                        'step_no' => 3,
-                        'name' => 'Ship & Dispatch at Loading Bay',
-                        'from_area' => 'Outbound Packing & Kitting Table',
-                        'to_area' => 'Customer / Branch Destination (Boundary)',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => false,
-                        'auto_print_label' => true,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'MT-MAIN-INTERNAL-TRF',
-                'code' => 'WH-MAIN-TRF',
-                'name' => 'Internal Warehouse Relocation (Bin to Bin)',
-                'warehouse_id' => 'WH-MAIN',
-                'operation_kind' => 'Internal Transfer',
-                'stock_effect' => 'Transfer',
-                'route_preset' => '1-Step Direct',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Relocate Stock Between Bins',
-                        'from_area' => 'Stock Zone A (Dry Goods)',
-                        'to_area' => 'Outbound Packing & Kitting Table',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => true,
-                        'auto_print_label' => false,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'MT-MAIN-SCRAP',
-                'code' => 'WH-MAIN-SCRAP',
-                'name' => 'Waste, Spoilage & Scrap Write-Off',
-                'warehouse_id' => 'WH-MAIN',
-                'operation_kind' => 'Stock Adjustment',
-                'stock_effect' => 'Adjustment',
-                'route_preset' => '1-Step Direct',
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'name' => 'Dispose to Scrap Sink',
-                        'from_area' => 'Stock Zone A (Dry Goods)',
-                        'to_area' => 'Scrap / Spoilage & Write-Off (Boundary)',
-                        'scan_source' => true,
-                        'scan_product' => true,
-                        'scan_destination' => false,
-                        'auto_print_label' => false,
-                    ],
-                ],
-            ],
-        ];
+        return app(InventoryWarehouseService::class)->getScopedMovementTypesPayload();
     }
 
     private function getDefaultSupplyFlowsPayload(): array
     {
-        return [
-            [
-                'id' => 'FLOW-OUT-2STEP',
-                'code' => 'SF-OUT-2S',
-                'name' => 'Standard 2-Step Outbound (Pick → Dispatch)',
-                'warehouse_id' => 'WH-MAIN',
-                'direction' => 'Outbound',
-                'allocation_strategy' => 'FEFO (Earliest Expiry First)',
-                'is_default' => true,
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'movement_type_id' => 'MT-PICK',
-                        'movement_name' => 'Pick',
-                        'from_area' => 'Stock Zone A (Dry Goods)',
-                        'to_area' => 'Outbound Packing & Kitting Table',
-                        'release_when' => 'Immediately',
-                        'qty_source' => 'Original Order Demand',
-                        'shortage_policy' => 'Create Backorder',
-                        'branching' => null,
-                    ],
-                    [
-                        'step_no' => 2,
-                        'movement_type_id' => 'MT-DISPATCH',
-                        'movement_name' => 'Dispatch',
-                        'from_area' => 'Outbound Packing & Kitting Table',
-                        'to_area' => 'Shipping Dock → Customer (Boundary)',
-                        'release_when' => 'After Previous Fully Done',
-                        'qty_source' => 'Actual Completed Qty from Previous Step',
-                        'shortage_policy' => 'Create Backorder',
-                        'branching' => null,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'FLOW-IN-2STEP',
-                'code' => 'SF-IN-2S',
-                'name' => 'Standard 2-Step Inbound (Receive → Put Away)',
-                'warehouse_id' => 'WH-MAIN',
-                'direction' => 'Inbound',
-                'allocation_strategy' => 'FIFO (Oldest Receipt First)',
-                'is_default' => true,
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'movement_type_id' => 'MT-RECEIVE',
-                        'movement_name' => 'Receive',
-                        'from_area' => 'Supplier / Vendor Origin (Boundary)',
-                        'to_area' => 'Receiving Dock',
-                        'release_when' => 'Immediately',
-                        'qty_source' => 'Original Order Demand',
-                        'shortage_policy' => 'Create Backorder',
-                        'branching' => null,
-                    ],
-                    [
-                        'step_no' => 2,
-                        'movement_type_id' => 'MT-PUTAWAY',
-                        'movement_name' => 'Put Away',
-                        'from_area' => 'Receiving Dock',
-                        'to_area' => 'Stock Zone A (Dry Goods)',
-                        'release_when' => 'After Previous Partly Done',
-                        'qty_source' => 'Actual Completed Qty from Previous Step',
-                        'shortage_policy' => 'Cancel Remainder',
-                        'branching' => null,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'FLOW-IN-3STEP-QC',
-                'code' => 'SF-IN-3QC',
-                'name' => 'Perishables 3-Step QA Inbound (Receive → QC → Put Away)',
-                'warehouse_id' => 'WH-COLD',
-                'direction' => 'Inbound',
-                'allocation_strategy' => 'FEFO (Earliest Expiry First)',
-                'is_default' => false,
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'movement_type_id' => 'MT-RECEIVE',
-                        'movement_name' => 'Receive',
-                        'from_area' => 'Supplier / Vendor Origin (Boundary)',
-                        'to_area' => 'Receiving Dock (Chilled Airlock)',
-                        'release_when' => 'Immediately',
-                        'qty_source' => 'Original Order Demand',
-                        'shortage_policy' => 'Create Backorder',
-                        'branching' => null,
-                    ],
-                    [
-                        'step_no' => 2,
-                        'movement_type_id' => 'MT-QC',
-                        'movement_name' => 'Quality Check',
-                        'from_area' => 'Receiving Dock (Chilled Airlock)',
-                        'to_area' => 'Inbound QA & Inspection Bench',
-                        'release_when' => 'After Previous Partly Done',
-                        'qty_source' => 'Actual Completed Qty from Previous Step',
-                        'shortage_policy' => 'Cancel Remainder',
-                        'branching' => [
-                            'pass_exit' => 'Step 3: Put Away → Stock Zone (Walk-In Freezer -18°C)',
-                            'fail_exit' => 'Exit to Scrap / Vendor Return Dock',
-                        ],
-                    ],
-                    [
-                        'step_no' => 3,
-                        'movement_type_id' => 'MT-PUTAWAY',
-                        'movement_name' => 'Put Away',
-                        'from_area' => 'Inbound QA & Inspection Bench',
-                        'to_area' => 'Stock Zone (Walk-In Freezer -18°C)',
-                        'release_when' => 'After Previous Fully Done',
-                        'qty_source' => 'Actual Completed Qty from Previous Step',
-                        'shortage_policy' => 'Cancel Remainder',
-                        'branching' => null,
-                    ],
-                ],
-            ],
-            [
-                'id' => 'FLOW-IN-1STEP-DIRECT',
-                'code' => 'SF-IN-1D',
-                'name' => 'Express 1-Step BOH Direct Receipt',
-                'warehouse_id' => 'WH-BGC',
-                'direction' => 'Inbound',
-                'allocation_strategy' => 'FEFO (Earliest Expiry First)',
-                'is_default' => false,
-                'is_active' => true,
-                'steps' => [
-                    [
-                        'step_no' => 1,
-                        'movement_type_id' => 'MT-RECEIVE',
-                        'movement_name' => 'Receive',
-                        'from_area' => 'Supplier / Vendor Origin (Boundary)',
-                        'to_area' => 'Stock Zone (BOH Dry & Line Pantry)',
-                        'release_when' => 'Immediately',
-                        'qty_source' => 'Original Order Demand',
-                        'shortage_policy' => 'Create Backorder',
-                        'branching' => null,
-                    ],
-                ],
-            ],
-        ];
+        return app(InventoryWarehouseService::class)->getScopedSupplyFlowsPayload();
     }
 
     private function getDefaultFlowRulesPayload(): array
     {
-        return [
-            [
-                'id' => 'RULE-01',
-                'priority' => 10,
-                'name' => 'Cold-Chain Proteins & Dairy Mandatory QA Gate',
-                'warehouse_id' => 'WH-COLD',
-                'order_type' => 'PO Inbound',
-                'category' => 'Frozen Proteins',
-                'product_sku' => '*',
-                'partner' => '*',
-                'flow_id' => 'FLOW-IN-3STEP-QC',
-                'is_active' => true,
-            ],
-            [
-                'id' => 'RULE-02',
-                'priority' => 20,
-                'name' => 'BGC Store Express Direct Pantry Receipt',
-                'warehouse_id' => 'WH-BGC',
-                'order_type' => 'PO Inbound',
-                'category' => '*',
-                'product_sku' => '*',
-                'partner' => '*',
-                'flow_id' => 'FLOW-IN-1STEP-DIRECT',
-                'is_active' => true,
-            ],
-            [
-                'id' => 'RULE-03',
-                'priority' => 30,
-                'name' => 'Central Commissary Standard 2-Step Inbound',
-                'warehouse_id' => 'WH-MAIN',
-                'order_type' => 'PO Inbound',
-                'category' => '*',
-                'product_sku' => '*',
-                'partner' => '*',
-                'flow_id' => 'FLOW-IN-2STEP',
-                'is_active' => true,
-            ],
-            [
-                'id' => 'RULE-04',
-                'priority' => 40,
-                'name' => 'Central Commissary 2-Step Pick & Dispatch Outbound',
-                'warehouse_id' => 'WH-MAIN',
-                'order_type' => 'Customer / Branch Outbound',
-                'category' => '*',
-                'product_sku' => '*',
-                'partner' => '*',
-                'flow_id' => 'FLOW-OUT-2STEP',
-                'is_active' => true,
-            ],
-        ];
+        return app(InventoryWarehouseService::class)->getScopedFlowRulesPayload();
     }
 
     /**
@@ -3402,23 +4064,14 @@ class InventoryController extends Controller
     /**
      * View: Reordering Rules Dashboard & Control Tower
      */
-    public function reorderingRules(): View
+    public function reorderingRules(InventoryWarehouseService $whService): View
     {
         $engine = new ReplenishmentEngine();
         $simulation = $engine->simulateRules();
 
-        $branches = DB::table('hr_branches')
-            ->select('branch_id', 'branch_name', 'branch_code')
-            ->where('branch_is_active', 1)
-            ->get();
-
-        if ($branches->isEmpty()) {
-            $branches = collect([
-                (object) ['branch_id' => 1, 'branch_name' => 'Makati Flagship Branch', 'branch_code' => 'MAK-01'],
-                (object) ['branch_id' => 2, 'branch_name' => 'BGC Taguig Branch', 'branch_code' => 'BGC-02'],
-                (object) ['branch_id' => 3, 'branch_name' => 'Quezon City Branch', 'branch_code' => 'QC-03'],
-            ]);
-        }
+        $branches = CanonicalBranch::active()
+            ->orderBy('branch_name')
+            ->get(['branch_id', 'branch_name', 'branch_code']);
 
         $items = DB::table('item_master')
             ->select('id', 'sku', 'name', 'category', 'uom', 'cost_price', 'current_stock')
@@ -3432,17 +4085,11 @@ class InventoryController extends Controller
             ->orderBy('legal_name')
             ->get();
 
-        $warehouses = DB::table('warehouses')
-            ->select('warehouse_id', 'warehouse_code', 'warehouse_name')
-            ->get();
-
-        if ($warehouses->isEmpty()) {
-            $warehouses = collect(self::getDefaultWarehousesPayload())->map(fn ($wh) => (object) [
-                'warehouse_id' => $wh['id'],
-                'warehouse_code' => $wh['code'],
-                'warehouse_name' => $wh['name'],
-            ]);
-        }
+        $warehouses = collect($whService->getScopedWarehousesPayload())->map(fn ($wh) => (object) [
+            'warehouse_id' => $wh['id'],
+            'warehouse_code' => $wh['code'],
+            'warehouse_name' => $wh['name'],
+        ]);
 
         return view('inventory.reorder-rules', [
             'initialRules' => ReorderingRule::orderBy('branch_name')->orderBy('product_name')->get(),

@@ -114,44 +114,25 @@ function inferLocationKind(area) {
 
 function hydrateWarehouseState() {
     const cfg = window.WarehouseStorageConfig || {};
-    let savedWh = null;
-    let savedAreas = null;
-    try {
-        savedWh = JSON.parse(localStorage.getItem(WH_STORAGE_KEY));
-        savedAreas = JSON.parse(localStorage.getItem(AREA_STORAGE_KEY));
-    } catch (e) {}
-
-    window.WhStore.warehouses = Array.isArray(savedWh) && savedWh.length > 0
-        ? savedWh
-        : (cfg.initialWarehouses || []);
-
-    const rawAreas = Array.isArray(savedAreas) && savedAreas.length > 0
-        ? savedAreas
-        : (cfg.initialStorageAreas || []);
+    window.WhStore.warehouses = Array.isArray(cfg.initialWarehouses) ? cfg.initialWarehouses : [];
+    const rawAreas = Array.isArray(cfg.initialStorageAreas) ? cfg.initialStorageAreas : [];
 
     window.WhStore.storageAreas = rawAreas.map(a => ({
         ...a,
         location_kind: inferLocationKind(a),
     }));
 
-    window.WhStore.boundaryAreas = cfg.initialBoundaryAreas || [];
+    window.WhStore.boundaryAreas = Array.isArray(cfg.initialBoundaryAreas) ? cfg.initialBoundaryAreas : [];
 
     if (window.WhStore.warehouses.length > 0 && !window.WhStore.warehouses.some(w => w.id === window.WhStore.selectedWarehouseId)) {
         window.WhStore.selectedWarehouseId = window.WhStore.warehouses[0].id;
+    } else if (window.WhStore.warehouses.length === 0) {
+        window.WhStore.selectedWarehouseId = null;
     }
-
-    persistWarehouseState();
 }
 
 function persistWarehouseState() {
-    try {
-        const whJson = JSON.stringify(window.WhStore.warehouses);
-        const areaJson = JSON.stringify(window.WhStore.storageAreas);
-        localStorage.setItem(WH_STORAGE_KEY, whJson);
-        localStorage.setItem(AREA_STORAGE_KEY, areaJson);
-        localStorage.setItem(WH_LEGACY_STORAGE_KEY, whJson);
-        localStorage.setItem(AREA_LEGACY_STORAGE_KEY, areaJson);
-    } catch (e) {}
+    // Server-backed via Laravel Warehouse APIs; no stale localStorage mirroring needed.
 }
 
 function getOrderedLocationColumns() {
@@ -482,19 +463,20 @@ function renderWarehouseList() {
                     <div class="wh-item-code-row">
                         <span class="wh-status-dot ${w.is_active ? 'active' : 'inactive'}" title="${w.is_active ? 'Active facility' : 'Inactive facility'}"></span>
                         <span class="wh-card-mono-code">${escapeHtml(w.code)}</span>
+                        ${w.branch_name ? `<span class="wh-inactive-tag" style="background:#f5f3ff;color:#6d28d9;border-color:#ddd6fe;">${escapeHtml(w.branch_name)}</span>` : ''}
                         ${!w.is_active ? `<span class="wh-inactive-tag">Inactive</span>` : ''}
                     </div>
                     <div class="wh-item-actions" onclick="event.stopPropagation()">
                         <button type="button" class="wh-ghost-icon-btn" onclick="openWarehouseModal('${escapeHtml(w.id)}')" title="Edit Warehouse">
                             <i class="ph ph-pencil-simple"></i>
                         </button>
-                        <button type="button" class="wh-ghost-icon-btn danger" onclick="deleteWarehouse('${escapeHtml(w.id)}')" title="Delete Warehouse &amp; Locations">
+                        ${w.is_default ? '' : `<button type="button" class="wh-ghost-icon-btn danger" onclick="deleteWarehouse('${escapeHtml(w.id)}')" title="Delete Warehouse &amp; Locations">
                             <i class="ph ph-trash"></i>
-                        </button>
+                        </button>`}
                     </div>
                 </div>
                 <div class="wh-item-name">${escapeHtml(w.name)}</div>
-                <div class="wh-item-addr"><i class="ph ph-map-pin"></i> <span>${escapeHtml(w.address)}</span></div>
+                <div class="wh-item-addr"><i class="ph ph-map-pin"></i> <span>${escapeHtml(w.address || 'No address set')}</span></div>
                 <div class="wh-item-stats">
                     <span><strong>${whAreas.length - virtualCount}</strong> Physical</span>
                     <span><strong>${virtualCount}</strong> Virtual</span>
@@ -1209,6 +1191,11 @@ function openWarehouseModal(whId = null) {
     document.getElementById('whFormId').value = wh ? wh.id : '';
     document.getElementById('whFormName').value = wh ? wh.name : '';
     document.getElementById('whFormCode').value = wh ? wh.code : '';
+    const branchEl = document.getElementById('whFormBranchId');
+    if (branchEl) {
+        const targetBranch = wh?.branch_id ?? window.WarehouseStorageConfig?.activeBranchId ?? '';
+        branchEl.value = targetBranch !== null && targetBranch !== undefined ? String(targetBranch) : '';
+    }
     document.getElementById('whFormAddress').value = wh ? wh.address : '';
     const mgrEl = document.getElementById('whFormManager');
     if (mgrEl) mgrEl.value = wh?.manager || '';
@@ -1257,18 +1244,22 @@ function closeWarehouseModal() {
     }
 }
 
-function deleteWarehouseFromPage() {
+async function deleteWarehouseFromPage() {
     const whId = document.getElementById('whFormId')?.value.trim();
     if (!whId) return;
-    deleteWarehouse(whId);
+    await deleteWarehouse(whId);
     if (!window.WhStore.warehouses.some(w => w.id === whId)) {
         closeWarehouseModal();
     }
 }
 
-function deleteWarehouse(whId) {
+async function deleteWarehouse(whId) {
     const wh = window.WhStore.warehouses.find(w => w.id === whId);
     if (!wh) return;
+    if (wh.is_default) {
+        showWhToast('Branch default warehouse cannot be deleted.', 'warning');
+        return;
+    }
 
     const whAreas = window.WhStore.storageAreas.filter(a => a.warehouse_id === whId);
     const totalUnits = whAreas.reduce((acc, a) => acc + Math.max(0, Number(a.stock_qty) || 0), 0);
@@ -1279,24 +1270,38 @@ function deleteWarehouse(whId) {
 
     if (!window.confirm(msg)) return;
 
-    window.WhStore.warehouses = window.WhStore.warehouses.filter(w => w.id !== whId);
-    window.WhStore.storageAreas = window.WhStore.storageAreas.filter(a => a.warehouse_id !== whId);
-
-    if (window.WhStore.selectedWarehouseId === whId) {
-        window.WhStore.selectedWarehouseId = window.WhStore.warehouses[0]?.id || null;
+    const cfg = window.WarehouseStorageConfig || {};
+    const url = (cfg.routes?.deleteWarehouse || '').replace('__ID__', encodeURIComponent(whId));
+    try {
+        const res = await fetch(url, {
+            method: 'DELETE',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': cfg.csrfToken || '' },
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showWhToast(data.message || 'Could not delete warehouse.', 'danger');
+            return;
+        }
+        window.WhStore.warehouses = Array.isArray(data.warehouses) ? data.warehouses : [];
+        window.WhStore.storageAreas = (Array.isArray(data.storageAreas) ? data.storageAreas : []).map(a => ({ ...a, location_kind: inferLocationKind(a) }));
+        if (window.WhStore.selectedWarehouseId === whId) {
+            window.WhStore.selectedWarehouseId = window.WhStore.warehouses[0]?.id || null;
+        }
+        updateWhKpisAndSamples();
+        renderWarehouseList();
+        renderSelectedWarehouseTree();
+        showWhToast(`Deleted warehouse "${wh.name}" (${wh.code}).`, 'success');
+    } catch (err) {
+        showWhToast('Network error while deleting warehouse.', 'danger');
     }
-
-    persistWarehouseState();
-    updateWhKpisAndSamples();
-    renderWarehouseList();
-    renderSelectedWarehouseTree();
-    showWhToast(`Deleted warehouse "${wh.name}" (${wh.code}).`, 'success');
 }
 
-function saveWarehouseForm() {
+async function saveWarehouseForm() {
     const editId = document.getElementById('whFormId').value.trim();
     const name = document.getElementById('whFormName').value.trim();
     const code = document.getElementById('whFormCode').value.trim().toUpperCase();
+    const branchIdRaw = document.getElementById('whFormBranchId')?.value || '';
+    const branchId = branchIdRaw ? parseInt(branchIdRaw, 10) : null;
     const address = document.getElementById('whFormAddress').value.trim();
     const manager = document.getElementById('whFormManager')?.value.trim() || '';
     const phone = document.getElementById('whFormPhone')?.value.trim() || '';
@@ -1308,83 +1313,48 @@ function saveWarehouseForm() {
         return;
     }
 
-    const duplicateCode = window.WhStore.warehouses.find(w => w.code.toUpperCase() === code && w.id !== editId);
-    if (duplicateCode) {
-        showWhToast(`Warehouse short code "${code}" is already in use.`, 'danger');
-        return;
-    }
-
-    if (editId) {
-        const idx = window.WhStore.warehouses.findIndex(w => w.id === editId);
-        if (idx >= 0) {
-            window.WhStore.warehouses[idx] = {
-                ...window.WhStore.warehouses[idx],
+    const cfg = window.WarehouseStorageConfig || {};
+    try {
+        const res = await fetch(cfg.routes?.saveWarehouse || '/inventory/api/warehouses/save', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': cfg.csrfToken || '',
+            },
+            body: JSON.stringify({
+                id: editId || null,
                 name,
                 code,
+                branch_id: branchId,
                 address,
                 manager,
                 phone,
                 notes,
                 is_active: isActive,
-            };
-        }
-        showWhToast(`Updated warehouse ${code}`, 'success');
-    } else {
-        const newWhId = code;
-        const ts = Date.now();
-        window.WhStore.warehouses.push({
-            id: newWhId,
-            code,
-            name,
-            address,
-            manager,
-            phone,
-            notes,
-            is_active: isActive,
-            created_at: new Date().toISOString().split('T')[0],
+            }),
         });
-
-        // Automatically seed ONLY the default Stock locations: Physical Stock + Virtual Stock
-        const defaultAreas = [
-            {
-                id: `AREA-${code}-STK-${ts}`,
-                warehouse_id: newWhId,
-                parent_id: null,
-                location_kind: 'Physical',
-                name: 'Stock',
-                code: 'STOCK',
-                area_type: 'Zone',
-                behavior: 'Storage',
-                barcode: `${code}-STOCK`,
-                stock_qty: 0,
-                is_active: true,
-                is_default: true,
-            },
-            {
-                id: `AREA-${code}-VSTK-${ts + 1}`,
-                warehouse_id: newWhId,
-                parent_id: null,
-                location_kind: 'Virtual',
-                name: 'Virtual Stock',
-                code: 'VRT-STOCK',
-                area_type: 'Virtual Location',
-                behavior: 'Virtual',
-                barcode: `${code}-VRT-STOCK`,
-                stock_qty: 0,
-                is_active: true,
-                is_default: true,
-            },
-        ];
-        window.WhStore.storageAreas.push(...defaultAreas);
-        window.WhStore.selectedWarehouseId = newWhId;
-        showWhToast(`Created warehouse ${code} with default Stock (Physical) & Virtual Stock locations!`, 'success');
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showWhToast(data.message || 'Could not save warehouse.', 'danger');
+            return;
+        }
+        window.WhStore.warehouses = Array.isArray(data.warehouses) ? data.warehouses : [];
+        window.WhStore.storageAreas = (Array.isArray(data.storageAreas) ? data.storageAreas : []).map(a => ({ ...a, location_kind: inferLocationKind(a) }));
+        if (data.warehouse_id) {
+            window.WhStore.selectedWarehouseId = data.warehouse_id;
+        }
+        showWhToast(
+            editId ? `Updated warehouse ${code}` : `Created warehouse ${code} with default Stock, Virtual Stock & movement routes!`,
+            'success'
+        );
+        updateWhKpisAndSamples();
+        renderWarehouseList();
+        renderSelectedWarehouseTree();
+        closeWarehouseModal();
+    } catch (err) {
+        showWhToast('Network error while saving warehouse.', 'danger');
     }
-
-    persistWarehouseState();
-    updateWhKpisAndSamples();
-    renderWarehouseList();
-    renderSelectedWarehouseTree();
-    closeWarehouseModal();
 }
 
 /**
@@ -1749,7 +1719,7 @@ function autoSuggestAreaBarcode(force = false) {
     updateAreaPageLivePreview();
 }
 
-function saveStorageAreaForm() {
+async function saveStorageAreaForm() {
     const whId = window.WhStore.selectedWarehouseId;
     const editId = document.getElementById('areaFormId').value.trim();
     const parentId = document.getElementById('areaFormParent').value || null;
@@ -1792,11 +1762,18 @@ function saveStorageAreaForm() {
         return;
     }
 
-    if (editId) {
-        const idx = window.WhStore.storageAreas.findIndex(a => a.id === editId);
-        if (idx >= 0) {
-            window.WhStore.storageAreas[idx] = {
-                ...window.WhStore.storageAreas[idx],
+    const cfg = window.WarehouseStorageConfig || {};
+    try {
+        const res = await fetch(cfg.routes?.saveArea || '/inventory/api/warehouses/areas/save', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': cfg.csrfToken || '',
+            },
+            body: JSON.stringify({
+                id: editId || null,
+                warehouse_id: whId,
                 parent_id: parentId,
                 location_kind: locationKind,
                 area_type: areaType,
@@ -1804,65 +1781,49 @@ function saveStorageAreaForm() {
                 name,
                 code,
                 barcode,
-                stock_qty: Math.round(rawStock),
                 is_active: isActive,
-                is_default: isDefault,
-                max_capacity: maxCapacity,
-                temp_zone: tempZone,
-                pick_strategy: pickStrategy,
-                notes,
-            };
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showWhToast(data.message || 'Could not save storage location.', 'danger');
+            return;
         }
-        showWhToast(`Updated ${locationKind} location "${name}" [${barcode}]`, 'success');
-    } else {
-        const newArea = {
-            id: `AREA-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-            warehouse_id: whId,
-            parent_id: parentId,
-            location_kind: locationKind,
-            name,
-            code,
-            area_type: areaType,
-            behavior,
-            barcode,
-            stock_qty: Math.round(rawStock),
-            is_active: isActive,
-            is_default: isDefault,
-            max_capacity: maxCapacity,
-            temp_zone: tempZone,
-            pick_strategy: pickStrategy,
-            notes,
-        };
-        window.WhStore.storageAreas.push(newArea);
+        window.WhStore.storageAreas = (Array.isArray(data.storageAreas) ? data.storageAreas : []).map(a => ({ ...a, location_kind: inferLocationKind(a) }));
         if (parentId) {
             window.WhStore.collapsedNodeIds.delete(parentId);
         }
-        showWhToast(`Added ${locationKind} ${areaType} "${name}" with barcode ${barcode}`, 'success');
+        showWhToast(
+            editId ? `Updated ${locationKind} location "${name}" [${barcode}]` : `Added ${locationKind} ${areaType} "${name}" with barcode ${barcode}`,
+            'success'
+        );
+        updateWhKpisAndSamples();
+        renderWarehouseList();
+        renderSelectedWarehouseTree();
+        closeStorageAreaModal();
+    } catch (err) {
+        showWhToast('Network error while saving storage location.', 'danger');
     }
-
-    persistWarehouseState();
-    updateWhKpisAndSamples();
-    renderWarehouseList();
-    renderSelectedWarehouseTree();
-    closeStorageAreaModal();
 }
 
 function toggleAreaActiveStatus(areaId) {
     const area = window.WhStore.storageAreas.find(a => a.id === areaId);
     if (!area) return;
     area.is_active = !area.is_active;
-    persistWarehouseState();
     renderSelectedWarehouseTree();
     showWhToast(`${area.name} (${area.barcode}) ${area.is_active ? 'activated' : 'deactivated'}.`, 'success');
 }
 
 /**
  * Delete Storage Location (Physical or Virtual)
- * Allows deleting empty, nested, default, or stocked locations (with confirmation when stocked/nested/default).
  */
-function deleteStorageArea(areaId) {
+async function deleteStorageArea(areaId) {
     const area = window.WhStore.storageAreas.find(a => a.id === areaId);
     if (!area) return;
+    if (area.is_default) {
+        showWhToast('Default Stock and Virtual Stock locations cannot be deleted.', 'warning');
+        return;
+    }
 
     const toRemove = new Set();
     function collect(id) {
@@ -1874,21 +1835,34 @@ function deleteStorageArea(areaId) {
     const subtreeStock = getSubtreeStockQty(areaId);
     const childCount = toRemove.size - 1;
 
-    if (subtreeStock > 0 || childCount > 0 || area.is_default) {
+    if (subtreeStock > 0 || childCount > 0) {
         const details = [];
         if (subtreeStock > 0) details.push(`${subtreeStock.toLocaleString()} unit(s) on hand`);
         if (childCount > 0) details.push(`${childCount} nested sub-location(s)`);
-        if (area.is_default) details.push(`is a default warehouse location`);
         const ok = window.confirm(`Delete "${area.name}" (${area.code})?\n\nThis location ${details.join(' and ')} and will remove the location from this warehouse.`);
         if (!ok) return;
     }
 
-    window.WhStore.storageAreas = window.WhStore.storageAreas.filter(a => !toRemove.has(a.id));
-    persistWarehouseState();
-    updateWhKpisAndSamples();
-    renderWarehouseList();
-    renderSelectedWarehouseTree();
-    showWhToast(`Deleted location "${area.name}".`, 'success');
+    const cfg = window.WarehouseStorageConfig || {};
+    const url = (cfg.routes?.deleteArea || '').replace('__ID__', encodeURIComponent(areaId));
+    try {
+        const res = await fetch(url, {
+            method: 'DELETE',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': cfg.csrfToken || '' },
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            showWhToast(data.message || 'Could not delete location.', 'danger');
+            return;
+        }
+        window.WhStore.storageAreas = (Array.isArray(data.storageAreas) ? data.storageAreas : []).map(a => ({ ...a, location_kind: inferLocationKind(a) }));
+        updateWhKpisAndSamples();
+        renderWarehouseList();
+        renderSelectedWarehouseTree();
+        showWhToast(`Deleted location "${area.name}".`, 'success');
+    } catch (err) {
+        showWhToast('Network error while deleting location.', 'danger');
+    }
 }
 
 /**

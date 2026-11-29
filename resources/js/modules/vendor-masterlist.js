@@ -7,1327 +7,14 @@
  */
 
 // Master Item Dictionary from Item Master (resources/views/inventory/product-categories.blade.php)
-const ITEM_MASTER_DICTIONARY = [
-    { sku: 'RAW-301', name: 'Barista Whole Fresh Milk', unit: 'Liter', defaultCost: 85.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-302', name: 'Arabica Espresso Beans (Single Origin)', unit: 'Kg', defaultCost: 550.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-303', name: 'French Butter Blocks Unsalted', unit: 'Pc', defaultCost: 120.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-304', name: 'Cheddar Melt Shredded Cheese', unit: 'Kg', defaultCost: 320.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-305', name: 'Culinary Whipping Cream 35%', unit: 'Liter', defaultCost: 180.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-306', name: 'All-Purpose Wheat Flour', unit: 'Kg', defaultCost: 39.20, category: 'Raw Ingredients' },
-    { sku: 'RAW-307', name: 'Farm Fresh Table Eggs XL', unit: 'Pc', defaultCost: 7.50, category: 'Raw Ingredients' },
-    { sku: 'RAW-308', name: 'US Choice Ribeye Beef Primal', unit: 'Kg', defaultCost: 840.00, category: 'Raw Ingredients' },
-    { sku: 'RAW-309', name: 'Pork Belly Skin-On Slab', unit: 'Kg', defaultCost: 340.00, category: 'Raw Ingredients' },
-    { sku: 'PKG-501', name: 'Hot Coffee Paper Cups 12oz', unit: 'Pc', defaultCost: 4.50, category: 'Packaging' },
-    { sku: 'PKG-502', name: 'Kraft Takeout Food Boxes', unit: 'Pc', defaultCost: 8.20, category: 'Packaging' }
-];
+const ITEM_MASTER_DICTIONARY = [];
 
 // Seeded Supplier Database populated with full realistic partners matching screenshot
-const SEEDED_VENDORS = [
-    {
-        id: "VND-MER-001",
-        code: "VND-MER-001",
-        legalName: "Manila Electric Company",
-        tradeName: "Meralco Power Systems",
-        location: "Ortigas Center, Pasig City, Philippines",
-        email: "corporate.accounts@meralco.com.ph",
-        tin: "000-101-528-000-VAT",
-        address: "Lopez Building, Meralco Center, Ortigas Ave, Pasig City, Metro Manila, 1600",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "ME",
-        avatarBg: "#475569",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Engr. Marco Santos",
-                title: "Industrial Key Account Manager",
-                phone: "+63 917 554 9011",
-                email: "marco.santos@meralco.com.ph",
-                notes: "Primary liaison for 3-phase commercial kitchen meter installation."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Teresa Cruz",
-                title: "Corporate Billing Supervisor",
-                phone: "+63 918 442 3901",
-                email: "billing.commercial@meralco.com.ph",
-                notes: "Automated direct debit reconciliation contact."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Nestor Diaz",
-                title: "Emergency Outage Dispatch Chief",
-                phone: "+63 920 887 1145",
-                email: "dispatch.pasig@meralco.com.ph",
-                notes: "24/7 hotline for emergency commissary substation repairs."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 1,
-            rushTime: "2 Hours",
-            mov: 0,
-            moq: "1 Account",
-            cutoff: "5:00 PM",
-            deliveryDays: "Monday to Sunday (24/7 Grid Supply)",
-            earlyDiscount: "1% 10 Net 30",
-            scheduleDesc: "Commercial uninterrupted grid feed with automatic backup breaker.",
-            bankName: "Metrobank",
-            accountName: "Manila Electric Company",
-            accountNumber: "007-882-90123",
-            bankSwift: "MBTCPHMM",
-            bankInstructions: "Direct electronic bank fund transfer with TIN validation"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-501",
-                sku: "VND-UTL-ELEC",
-                name: "Commercial Kitchen Power Grid Feed",
-                uomPurchased: "Monthly Billing (kWh)",
-                ratioQty: 1000,
-                ratioUnit: "Pc",
-                cost: 12500.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-INF-002",
-        code: "VND-INF-002",
-        legalName: "INFRA TOWER PHILIPPINES INC",
-        tradeName: "PhilTower Infrastructure",
-        location: "TAGUIG, Philippines",
-        email: "barack.odhuno@infratowers.com",
-        tin: "009-774-219-000-VAT",
-        address: "8th Floor, Menarco Tower, 32nd St, BGC, Taguig City, Philippines",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "IT",
-        avatarBg: "#0284c7",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Barack Odhuno",
-                title: "Regional Operations Director",
-                phone: "+63 917 889 0041",
-                email: "barack.odhuno@infratowers.com",
-                notes: "Handles rooftop equipment lease agreements."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Aileen Soriano",
-                title: "Senior Finance Officer",
-                phone: "+63 918 332 9981",
-                email: "aileen.soriano@infratowers.com",
-                notes: "Monthly lease tax withholding BIR 2307 coordinator."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Gerry Ramos",
-                title: "Tower Maintenance Dispatcher",
-                phone: "+63 920 112 4478",
-                email: "dispatch@infratowers.com",
-                notes: "Permit to work coordinator for rooftop technicians."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 5,
-            rushTime: "24 Hours",
-            mov: 10000,
-            moq: "1 Facility",
-            cutoff: "3:00 PM",
-            deliveryDays: "Monday to Friday (8:00 AM – 5:00 PM)",
-            earlyDiscount: "None",
-            scheduleDesc: "Strict security check-in at building loading bay with PPE required.",
-            bankName: "BDO Unibank, Inc.",
-            accountName: "Infra Tower Philippines Inc",
-            accountNumber: "0041-5521-9801",
-            bankSwift: "BNORPHMM",
-            bankInstructions: "Wire transfer reference code: TWR-BGC-RMS"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-502",
-                sku: "VND-INF-TWR",
-                name: "Cloud Server Rooftop Transceiver Link",
-                uomPurchased: "Monthly Service Unit",
-                ratioQty: 100,
-                ratioUnit: "Pc",
-                cost: 820.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-PRM-003",
-        code: "VND-PRM-003",
-        legalName: "PRIMUS@KNOWLEDGE SPECIALISTS INCORPORATED",
-        tradeName: "Primus Tech & Cloud POS",
-        location: "Mandaluyong City, Philippines",
-        email: "jumelendrez@primus.com.ph",
-        tin: "007-889-123-000-VAT",
-        address: "Pioneer Highlands Tower 2, Pioneer St, Mandaluyong City, Philippines",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "PK",
-        avatarBg: "#0d9488",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Jume Lendrez",
-                title: "Client Technical Lead",
-                phone: "+63 917 773 8920",
-                email: "jumelendrez@primus.com.ph",
-                notes: "Primary contact for Kitchen Display System (KDS) and POS cloud sync."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Patricia Gomez",
-                title: "AR Senior Accountant",
-                phone: "+63 918 221 4455",
-                email: "ar@primus.com.ph",
-                notes: "Reconciliation of software subscription invoices."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Arnel Reyes",
-                title: "Field Deployment Engineer",
-                phone: "+63 920 665 9912",
-                email: "dispatch@primus.com.ph",
-                notes: "Dispatches thermal printer replacements within 4 hours."
-            }
-        ],
-        terms: {
-            payment: "Net 15",
-            leadTimeDays: 2,
-            rushTime: "4 Hours",
-            mov: 2500,
-            moq: "1 License",
-            cutoff: "4:00 PM",
-            deliveryDays: "Monday to Friday (9:00 AM – 6:00 PM)",
-            earlyDiscount: "2% 10 Net 15",
-            scheduleDesc: "Remote digital deployment with optional onsite field support.",
-            bankName: "UnionBank of the Philippines",
-            accountName: "Primus Knowledge Specialists Inc",
-            accountNumber: "1094-8832-1145",
-            bankSwift: "UBPHPHMM",
-            bankInstructions: "Include RMS Client ID in bank memo"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-501",
-                sku: "VND-PRM-POS",
-                name: "Kitchen Display POS Terminal Subscription",
-                uomPurchased: "Monthly Per Terminal",
-                ratioQty: 400,
-                ratioUnit: "Pc",
-                cost: 1800.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-VECO-004",
-        code: "VND-VECO-004",
-        legalName: "Visayan Electric Company",
-        tradeName: "VECO Cebu Power",
-        location: "Cebu, Philippines",
-        email: "info@visayanelectric.com",
-        tin: "000-334-901-000-VAT",
-        address: "J. Panis St, Banilad, Cebu City, Cebu, 6000",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "VE",
-        avatarBg: "#0284c7",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Roberto Tan",
-                title: "Visayas Key Accounts Head",
-                phone: "+63 917 882 1109",
-                email: "roberto.tan@visayanelectric.com",
-                notes: "Handles power capacity upgrades for provincial branches."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Cecilia Yu",
-                title: "Accounting Manager",
-                phone: "+63 918 776 2200",
-                email: "billing@visayanelectric.com",
-                notes: "Monthly provincial SOA reconciliation."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Danilo Go",
-                title: "Substation Dispatcher",
-                phone: "+63 920 443 8811",
-                email: "dispatch.cebu@visayanelectric.com",
-                notes: "24/7 Cebu grid dispatch center."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 1,
-            rushTime: "2 Hours",
-            mov: 0,
-            moq: "1 Meter",
-            cutoff: "5:00 PM",
-            deliveryDays: "Monday to Sunday (24/7 Grid Supply)",
-            earlyDiscount: "None",
-            scheduleDesc: "Automatic commercial feed via Banilad substation feeder.",
-            bankName: "Bank of the Philippine Islands (BPI)",
-            accountName: "Visayan Electric Company",
-            accountNumber: "0211-9988-34",
-            bankSwift: "BOPIPHMM",
-            bankInstructions: "Provide VECO Account Reference Number"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-501",
-                sku: "VND-VEC-ELEC",
-                name: "Cebu Hub Commercial Power Service",
-                uomPurchased: "Monthly Billing (kWh)",
-                ratioQty: 1000,
-                ratioUnit: "Pc",
-                cost: 11800.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-BOT-005",
-        code: "VND-BOT-005",
-        legalName: "Bote, Elisa Calma",
-        tradeName: "Bote Farm Agri-Produce",
-        location: "Bulacan Farm Hub, Philippines",
-        email: "elisa.bote@philtower.net",
-        tin: "192-883-401-000-NON-VAT",
-        address: "Sitio Riverside, Barangay Tartaro, San Miguel, Bulacan, Philippines",
-        category: "Produce",
-        tagClass: "tag-produce",
-        status: "Active Preferred",
-        avatarType: "initial-box",
-        avatarText: "B",
-        avatarBg: "#0284c7",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Elisa Calma Bote",
-                title: "Farm Owner & Managing Director",
-                phone: "+63 917 441 9021",
-                email: "elisa.bote@philtower.net",
-                notes: "Contact directly before 11:00 AM for same-day farm harvest allocations."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Lito Bote",
-                title: "Farm Cashier & Bookkeeper",
-                phone: "+63 918 331 4455",
-                email: "lito.bote@farms.ph",
-                notes: "Handles weekly egg collection receipts and bank deposit confirmations."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Carlos Bote",
-                title: "Cold Van Logistics Driver",
-                phone: "+63 920 889 1234",
-                email: "carlos.dispatch@farms.ph",
-                notes: "Plate No: NFD-4821 (Isuzu Refrigerated Delivery Van)."
-            }
-        ],
-        terms: {
-            payment: "Net 7",
-            leadTimeDays: 2,
-            rushTime: "12 Hours",
-            mov: 3000,
-            moq: "10 Trays",
-            cutoff: "11:00 AM",
-            deliveryDays: "Tuesday, Thursday, Saturday (5:00 AM – 8:00 AM)",
-            earlyDiscount: "3% Cash Upon Unload",
-            scheduleDesc: "Eggs must be checked for crack percentage and temperature upon unloading.",
-            bankName: "Land Bank of the Philippines",
-            accountName: "Elisa Calma Bote",
-            accountNumber: "1822-4401-29",
-            bankSwift: "TLBPPHMM",
-            bankInstructions: "Direct deposit or GCash Enterprise payment accepted"
-        },
-        catalog: [
-            {
-                itemMasterSku: "RAW-307",
-                sku: "VND-BOT-EGG",
-                name: "Farm Fresh Table Eggs XL",
-                uomPurchased: "Tray (30 Pcs)",
-                ratioQty: 30,
-                ratioUnit: "Pc",
-                cost: 210.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            },
-            {
-                itemMasterSku: "RAW-306",
-                sku: "VND-BOT-FLR",
-                name: "Bulacan Artisan Milled Flour",
-                uomPurchased: "Sack (25 Kg)",
-                ratioQty: 25,
-                ratioUnit: "Kg",
-                cost: 900.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-DAV-006",
-        code: "VND-DAV-006",
-        legalName: "DAVAO LIGHT AND POWER COMPANY, INC.",
-        tradeName: "Davao Light (AboitizPower)",
-        location: "Davao City",
-        email: "davaolight@aboitiz.com",
-        tin: "000-441-998-000-VAT",
-        address: "C. Bangoy Sr. St, Poblacion District, Davao City, Davao del Sur, 8000",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "DL",
-        avatarBg: "#475569",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Manuel Aboitiz",
-                title: "Mindanao Regional Accounts Head",
-                phone: "+63 917 334 5500",
-                email: "manuel.aboitiz@davaolight.com",
-                notes: "Coordinates Mindanao hub power load connections."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Grace Lim",
-                title: "Commercial Billing Specialist",
-                phone: "+63 918 881 2299",
-                email: "grace.lim@davaolight.com",
-                notes: "Direct debit SOA manager."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Felipe Santos",
-                title: "Davao Technical Operations Chief",
-                phone: "+63 920 771 0033",
-                email: "dispatch@davaolight.com",
-                notes: "24/7 hotline for transformer circuit issues."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 1,
-            rushTime: "2 Hours",
-            mov: 0,
-            moq: "1 Account",
-            cutoff: "5:00 PM",
-            deliveryDays: "Monday to Sunday (24/7 Grid Supply)",
-            earlyDiscount: "None",
-            scheduleDesc: "Continuous industrial power feed.",
-            bankName: "UnionBank of the Philippines",
-            accountName: "Davao Light and Power Company",
-            accountNumber: "1012-7744-8899",
-            bankSwift: "UBPHPHMM",
-            bankInstructions: "Provide Customer Account ID in electronic bank transfer"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-501",
-                sku: "VND-DLP-PWR",
-                name: "Mindanao Hub Industrial Utility Power",
-                uomPurchased: "Monthly Billing (kWh)",
-                ratioQty: 1000,
-                ratioUnit: "Pc",
-                cost: 10950.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-GLD-007",
-        code: "VND-GLD-007",
-        legalName: "GOLDEN DESIGN KONSTRUKT & TRADING",
-        tradeName: "Golden Design Kitchen Stainless",
-        location: "Quezon City, Philippines",
-        email: "goldendesign@rocketmail.com",
-        tin: "201-994-311-000-VAT",
-        address: "74 Tandang Sora Avenue, Culiat, Quezon City, Metro Manila, 1128",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "GD",
-        avatarBg: "#0d9488",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Arch. Gilbert Cruz",
-                title: "Managing Partner",
-                phone: "+63 917 881 4455",
-                email: "goldendesign@rocketmail.com",
-                notes: "On-site kitchen measurements and custom exhaust duct fabrication."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Gina Santos",
-                title: "Finance & Progress Billing Officer",
-                phone: "+63 918 443 1122",
-                email: "gina.goldendesign@gmail.com",
-                notes: "50% downpayment upon PO, 50% upon completed commissioning."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Rudy Morales",
-                title: "Installation Team Foreman",
-                phone: "+63 920 334 8877",
-                email: "rudy.foreman@gmail.com",
-                notes: "Coordinates after-hours kitchen installation crew gate passes."
-            }
-        ],
-        terms: {
-            payment: "Net 15",
-            leadTimeDays: 4,
-            rushTime: "24 Hours",
-            mov: 5000,
-            moq: "1 Piece",
-            cutoff: "2:00 PM",
-            deliveryDays: "Monday to Saturday (8:00 AM – 6:00 PM)",
-            earlyDiscount: "None",
-            scheduleDesc: "Delivery vehicle requires 2.5m clearance. Security gate pass needed.",
-            bankName: "BDO Unibank, Inc.",
-            accountName: "Golden Design Konstrukt & Trading",
-            accountNumber: "0029-8812-7734",
-            bankSwift: "BNORPHMM",
-            bankInstructions: "Attach proof of transfer to sales order confirmation"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-502",
-                sku: "VND-GLD-EXH",
-                name: "Kitchen Baffle Grease Filter Stainless SS304",
-                uomPurchased: "Box of 2 Filters",
-                ratioQty: 2,
-                ratioUnit: "Pc",
-                cost: 2200.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-STL-008",
-        code: "VND-STL-008",
-        legalName: "STEELASIA MANUFACTURING CORP.",
-        tradeName: "SteelAsia Heavy Industrial",
-        location: "Taguig City, Philippines",
-        email: "osdelacruz@steelasia.com",
-        tin: "000-881-224-000-VAT",
-        address: "22nd Floor, The Curve, 32nd St cor 3rd Ave, BGC, Taguig City, 1634",
-        category: "Packaging",
-        tagClass: "tag-packaging",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "SA",
-        avatarBg: "#0284c7",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Oscar Dela Cruz",
-                title: "Industrial Accounts Vice President",
-                phone: "+63 917 554 9911",
-                email: "osdelacruz@steelasia.com",
-                notes: "Bulk kitchen structural rebar & stainless storage racking."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Melanie Sotto",
-                title: "Credit & Collection Specialist",
-                phone: "+63 918 223 4499",
-                email: "ar.steelasia@steelasia.com",
-                notes: "Net 30 terms subject to corporate credit limit approval."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Joel Valenzuela",
-                title: "Calaca Plant Dispatch Officer",
-                phone: "+63 920 887 3321",
-                email: "dispatch.calaca@steelasia.com",
-                notes: "10-wheeler boom truck dispatch requires street unloading permit."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 7,
-            rushTime: "48 Hours",
-            mov: 20000,
-            moq: "1 Metric Ton",
-            cutoff: "1:00 PM",
-            deliveryDays: "Tuesday & Friday (7:00 AM – 3:00 PM)",
-            earlyDiscount: "1.5% 10 Net 30",
-            scheduleDesc: "Flatbed boom truck delivery. Forklift required at receiving warehouse.",
-            bankName: "Metrobank",
-            accountName: "SteelAsia Manufacturing Corp",
-            accountNumber: "066-778-9012",
-            bankSwift: "MBTCPHMM",
-            bankInstructions: "Provide PO Reference and Mill Certificate Number"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-502",
-                sku: "VND-STL-TBL",
-                name: "Heavy-Duty Stainless Steel Commissary Prep Table",
-                uomPurchased: "Unit Assembled",
-                ratioQty: 1,
-                ratioUnit: "Pc",
-                cost: 14500.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-JGL-009",
-        code: "VND-JGL-009",
-        legalName: "JAYA GUNA LANCAR (JGL) INC.",
-        tradeName: "JGL Cold Storage & Reefer Logistics",
-        location: "Manila, Philippines",
-        email: "gunawan@jglinc.ph",
-        tin: "009-441-230-000-VAT",
-        address: "North Harbor Center, Tondo, Manila, Metro Manila, 1012",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "JG",
-        avatarBg: "#0d9488",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Gunawan Santoso",
-                title: "Logistics Managing Director",
-                phone: "+63 917 882 3341",
-                email: "gunawan@jglinc.ph",
-                notes: "Coordinates inter-island frozen meat container transport."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Lina Wijaya",
-                title: "Billing Supervisor",
-                phone: "+63 918 332 1188",
-                email: "billing@jglinc.ph",
-                notes: "Freight invoice reconciliation every 15th."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Budi Hartono",
-                title: "Cold Chain Reefer Fleet Manager",
-                phone: "+63 920 119 7744",
-                email: "dispatch@jglinc.ph",
-                notes: "GPS live temperature tracking available 24/7."
-            }
-        ],
-        terms: {
-            payment: "Net 15",
-            leadTimeDays: 2,
-            rushTime: "8 Hours",
-            mov: 4000,
-            moq: "1 Pallet",
-            cutoff: "12:00 PM",
-            deliveryDays: "Daily Reefer Route (5:00 AM – 9:00 AM)",
-            earlyDiscount: "2% 7 Net 15",
-            scheduleDesc: "Cold chain temperature log printout must be signed before dock offload.",
-            bankName: "Rizal Commercial Banking Corporation (RCBC)",
-            accountName: "Jaya Guna Lancar Inc",
-            accountNumber: "9012-3344-55",
-            bankSwift: "RCBCPHMM",
-            bankInstructions: "Provide Waybill Number on deposit receipt"
-        },
-        catalog: [
-            {
-                itemMasterSku: "RAW-308",
-                sku: "VND-JGL-REEF",
-                name: "Sub-Zero Reefer Pallet Transport (-18°C)",
-                uomPurchased: "Per Pallet Run (1000 Kg)",
-                ratioQty: 1000,
-                ratioUnit: "Kg",
-                cost: 3500.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-NSS-010",
-        code: "VND-NSS-010",
-        legalName: "NSS ELECTRICAL SERVICES, INC.",
-        tradeName: "NSS Industrial Power & Maintenance",
-        location: "Binangonan, Rizal, Philippines",
-        email: "nolisulit@yahoo.com",
-        tin: "188-442-991-000-VAT",
-        address: "Manila East Road, Calumpang, Binangonan, Rizal, 1940",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "NS",
-        avatarBg: "#0284c7",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Noli Sulit",
-                title: "General Manager & Master Electrician",
-                phone: "+63 917 992 4410",
-                email: "nolisulit@yahoo.com",
-                notes: "On-call 24/7 for walk-in freezer compressor wiring tripped circuit."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Marilou Sulit",
-                title: "Office Cashier",
-                phone: "+63 918 442 8812",
-                email: "marilou.nss@gmail.com",
-                notes: "Official receipt issued upon technician sign-off."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Bryan Sulit",
-                title: "Lead Field Electrician",
-                phone: "+63 920 882 1199",
-                email: "bryan.nss@gmail.com",
-                notes: "Motorcycle rapid response team."
-            }
-        ],
-        terms: {
-            payment: "Net 7",
-            leadTimeDays: 1,
-            rushTime: "2 Hours",
-            mov: 1500,
-            moq: "1 Service Call",
-            cutoff: "4:00 PM",
-            deliveryDays: "Monday to Sunday (24/7 On-Call Emergency)",
-            earlyDiscount: "None",
-            scheduleDesc: "Technician must present company ID and safety boots at security desk.",
-            bankName: "Bank of the Philippine Islands (BPI)",
-            accountName: "NSS Electrical Services Inc",
-            accountNumber: "3341-8890-12",
-            bankSwift: "BOPIPHMM",
-            bankInstructions: "Direct electronic transfer with Job Order reference"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-501",
-                sku: "VND-NSS-MAINT",
-                name: "Kitchen Walk-in Chiller Preventive Maintenance Inspection",
-                uomPurchased: "Monthly Routine Service",
-                ratioQty: 1,
-                ratioUnit: "Pc",
-                cost: 4500.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-SUM-011",
-        code: "VND-SUM-011",
-        legalName: "SUMMIT 8 CONSTRUCTION & TRADING",
-        tradeName: "Summit 8 Facilities Engineering",
-        location: "Lipa City, Batangas, Philippines",
-        email: "melizascairel@summit8construction.com",
-        tin: "209-441-882-000-VAT",
-        address: "Ayala Highway, Mataas na Lupa, Lipa City, Batangas, 4217",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "person",
-        avatarText: "S8",
-        avatarBg: "#0d9488",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Meliza Cairel",
-                title: "Managing Partner",
-                phone: "+63 917 332 8819",
-                email: "melizascairel@summit8construction.com",
-                notes: "Handles branch commissary waterproofing and grease trap civil works."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Ronaldo Cairel",
-                title: "Finance & Purchasing Head",
-                phone: "+63 918 882 1144",
-                email: "ronaldo@summit8construction.com",
-                notes: "Progress billing with 10% retention until 30-day warranty."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Dennis Perez",
-                title: "Civil Works Project Manager",
-                phone: "+63 920 441 7722",
-                email: "dennis.pm@summit8construction.com",
-                notes: "Coordinates nightly hot-works permits."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 3,
-            rushTime: "12 Hours",
-            mov: 8000,
-            moq: "1 Project",
-            cutoff: "2:00 PM",
-            deliveryDays: "Monday to Friday (8:00 AM – 5:00 PM)",
-            earlyDiscount: "2% 10 Net 30",
-            scheduleDesc: "Safety orientation and fire extinguisher standby required on site.",
-            bankName: "Security Bank",
-            accountName: "Summit 8 Construction & Trading",
-            accountNumber: "0000-8812-3341",
-            bankSwift: "SETCPHMM",
-            bankInstructions: "Provide project contract billing milestone"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-502",
-                sku: "VND-SUM-CIV",
-                name: "Kitchen Floor Polyurethane Anti-Slip Resurfacing",
-                uomPurchased: "Per 10 Sqm Application",
-                ratioQty: 10,
-                ratioUnit: "Pc",
-                cost: 8500.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-NAS-012",
-        code: "VND-NAS-012",
-        legalName: "NASERIA CONSTRUCTION, OPC",
-        tradeName: "Nascon Architectural Services",
-        location: "PASIG, Philippines",
-        email: "mlozanta.nascon@gmail.com",
-        tin: "009-883-112-000-VAT",
-        address: "Caruncho Ave, Malinao, Pasig City, Metro Manila, 1600",
-        category: "Services",
-        tagClass: "tag-services",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "NC",
-        avatarBg: "#0284c7",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "M. Lozanta",
-                title: "Principal Architect & Owner",
-                phone: "+63 917 442 1190",
-                email: "mlozanta.nascon@gmail.com",
-                notes: "Handles food safety sanitary tile layout designs."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Karen Lozanta",
-                title: "Administrative Treasurer",
-                phone: "+63 918 331 9901",
-                email: "karen.nascon@gmail.com",
-                notes: "Reconciliation of construction milestone invoices."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Rodel Navarro",
-                title: "Field Supervisor",
-                phone: "+63 920 882 4433",
-                email: "rodel.nascon@gmail.com",
-                notes: "Coordinates delivery of quarry tiles and grout materials."
-            }
-        ],
-        terms: {
-            payment: "Net 15",
-            leadTimeDays: 3,
-            rushTime: "24 Hours",
-            mov: 5000,
-            moq: "1 Job Order",
-            cutoff: "3:00 PM",
-            deliveryDays: "Monday to Saturday (7:00 AM – 4:00 PM)",
-            earlyDiscount: "None",
-            scheduleDesc: "All materials unloaded strictly at designated basement storage.",
-            bankName: "BDO Unibank, Inc.",
-            accountName: "Naseria Construction OPC",
-            accountNumber: "0054-9981-2234",
-            bankSwift: "BNORPHMM",
-            bankInstructions: "Include Job Order number in payment advice"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-502",
-                sku: "VND-NAS-TILE",
-                name: "Heavy-Duty Quarry Kitchen Non-Skid Tiles (30x30cm)",
-                uomPurchased: "Box of 11 Tiles (1 Sqm)",
-                ratioQty: 1,
-                ratioUnit: "Pc",
-                cost: 1450.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-MAG-013",
-        code: "VND-001",
-        legalName: "Magnolia Fresh Dairy Philippines, Inc.",
-        tradeName: "Magnolia Fresh",
-        location: "Pasig City, Philippines",
-        email: "maria@magnolia.ph",
-        tin: "123-456-789-000",
-        vatType: "VAT Registered (12%)",
-        ewtRate: "1% (Purchase of Goods)",
-        entityType: "Corporation",
-        address: "Building 4, Megabiz Park, C5 Road, Pasig City",
-        dispatchAddress: "Building 4, Megabiz Park, C5 Road, Pasig City",
-        sameAsBilling: true,
-        category: "Dairy & Cold Storage",
-        tagClass: "tag-dairy",
-        status: "Active",
-        avatarType: "initial-box",
-        avatarText: "MG",
-        avatarBg: "#0284c7",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Account Mgr",
-                roleClass: "role-sales",
-                name: "Maria Santos",
-                title: "Sales Account Mgr",
-                phone: "+63 917 123 4567",
-                email: "maria@magnolia.ph",
-                isDefault: true,
-                notes: "Primary sales account manager for dairy."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing & AP",
-                roleClass: "role-billing",
-                name: "John Cruz",
-                title: "Billing & AP",
-                phone: "+63 918 987 6543",
-                email: "ap@magnolia.ph",
-                isDefault: false,
-                notes: "Handles AP invoices and 2307 withholding forms."
-            }
-        ],
-        terms: {
-            payment: "Net 30 Days",
-            creditLimit: 100000,
-            paymentMethod: "Bank Transfer (ACH)",
-            bankName: "BDO Unibank",
-            accountName: "Magnolia Fresh Dairy Philippines, Inc.",
-            accountNumber: "0012-3456-7890",
-            bankBranch: "Pasig-Ortigas Branch",
-            leadTimeDays: 2,
-            rushTime: "24 Hours",
-            mov: 5000,
-            moq: "5 Cases",
-            freeDeliveryThreshold: 8000,
-            deliveryDaysList: ["Mon", "Tue", "Thu", "Fri"],
-            deliveryDays: "Mon, Tue, Thu, Fri",
-            cutoff: "02:00 PM",
-            fulfillmentType: "Supplier Delivery",
-            returnPolicy: "Credit Memo on next bill",
-            earlyDiscount: "2% 10 Net 30",
-            scheduleDesc: "Refrigerated van temperature check at loading bay (below 4°C)."
-        },
-        catalog: [
-            {
-                itemMasterSku: "RAW-301",
-                sku: "MAG-MILK-1L",
-                name: "Barista Whole Fresh Milk",
-                uomPurchased: "Case (12 Tetra)",
-                ratioQty: 12,
-                ratioUnit: "Liter",
-                cost: 1020.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            },
-            {
-                itemMasterSku: "RAW-305",
-                sku: "MAG-WHP-1L",
-                name: "Culinary Whipping Cream 35%",
-                uomPurchased: "Case (6 Liters)",
-                ratioQty: 6,
-                ratioUnit: "Liter",
-                cost: 1080.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            },
-            {
-                itemMasterSku: "RAW-303",
-                sku: "MAG-BTR-250",
-                name: "French Butter Blocks Unsalted",
-                uomPurchased: "Box (20 Pcs)",
-                ratioQty: 20,
-                ratioUnit: "Pc",
-                cost: 2400.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            },
-            {
-                itemMasterSku: "RAW-304",
-                sku: "MAG-CHD-2KG",
-                name: "Cheddar Melt Shredded Cheese",
-                uomPurchased: "Pack (5 Kg)",
-                ratioQty: 5,
-                ratioUnit: "Kg",
-                cost: 1600.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-SMP-014",
-        code: "VND-SMP-014",
-        legalName: "San Miguel Pure Foods Company Inc.",
-        tradeName: "Monterey Meats Wholesale",
-        location: "Pasig City, Metro Manila",
-        email: "monterey.wholesale@sanmiguel.com.ph",
-        tin: "000-554-321-000-VAT",
-        address: "San Miguel Pure Foods Center, 100 E. Rodriguez Jr. Ave, C-5, Ugong, Pasig City, 1604",
-        category: "Meat",
-        tagClass: "tag-meat",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "SM",
-        avatarBg: "#ef4444",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Gerardo 'Gerry' Tan",
-                title: "Foodservice Meat Division Manager",
-                phone: "+63 917 662 1099",
-                email: "gerardo.tan@sanmiguel.com.ph",
-                notes: "Handles beef ribeye primal slab cutting specifications and fat-cap trim."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Maria Teresa Flores",
-                title: "Senior Credit Controller",
-                phone: "+63 918 443 8812",
-                email: "mtflores@sanmiguel.com.ph",
-                notes: "SOA sent weekly on Fridays. 15-day strict credit line."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Sgt. Nestor Aguilar",
-                title: "Cold Storage Dock Chief",
-                phone: "+63 920 994 3311",
-                email: "dispatch.canlubang@sanmiguel.com.ph",
-                notes: "Dispatches reefer trucks directly from Canlubang Meat Plant."
-            }
-        ],
-        terms: {
-            payment: "Net 15",
-            leadTimeDays: 2,
-            rushTime: "12 Hours",
-            mov: 12000,
-            moq: "20 Kgs",
-            cutoff: "1:00 PM",
-            deliveryDays: "Monday, Wednesday, Friday (4:00 AM – 7:00 AM)",
-            earlyDiscount: "None",
-            scheduleDesc: "HACCP meat temp check strictly < -18°C for frozen and < 4°C for chilled primals.",
-            bankName: "Metropolitan Bank and Trust Company (Metrobank)",
-            accountName: "San Miguel Pure Foods Company Inc",
-            accountNumber: "044-789-102938",
-            bankSwift: "MBTCPHMM",
-            bankInstructions: "Indicate Monterey Customer ID in check deposit / wire memo"
-        },
-        catalog: [
-            {
-                itemMasterSku: "RAW-308",
-                sku: "SMF-RB-001",
-                name: "US Choice Ribeye Beef Primal",
-                uomPurchased: "Primal Case (15 Kg)",
-                ratioQty: 15,
-                ratioUnit: "Kg",
-                cost: 12600.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            },
-            {
-                itemMasterSku: "RAW-309",
-                sku: "SMF-PK-002",
-                name: "Pork Belly Skin-On Slab",
-                uomPurchased: "Box (20 Kg)",
-                ratioQty: 20,
-                ratioUnit: "Kg",
-                cost: 6800.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-BCM-015",
-        code: "VND-BCM-015",
-        legalName: "BakeCraft Milling & Supplies Co.",
-        tradeName: "BakeCraft Artisan Mills",
-        location: "Caloocan Industrial Zone, Metro Manila",
-        email: "orders@bakecraftmills.ph",
-        tin: "009-881-224-000-VAT",
-        address: "Plot 14, Caloocan Light Industrial Park, 10th Avenue, Caloocan City, 1400",
-        category: "Bakery",
-        tagClass: "tag-bakery",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "BC",
-        avatarBg: "#f59e0b",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Rowena De Jesus",
-                title: "Bakery Key Accounts Head",
-                phone: "+63 917 551 2290",
-                email: "rowena@bakecraftmills.ph",
-                notes: "Handles bulk grain & flour moisture spec certifications."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Francis Ramos",
-                title: "Senior Billing Accountant",
-                phone: "+63 918 334 1199",
-                email: "francis@bakecraftmills.ph",
-                notes: "Handles monthly milling SOAs."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Efren Villanueva",
-                title: "Dry Freight Dispatcher",
-                phone: "+63 920 881 4455",
-                email: "dispatch@bakecraftmills.ph",
-                notes: "Dry van delivery with moisture-resistant pallet wraps."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 3,
-            rushTime: "24 Hours",
-            mov: 4000,
-            moq: "10 Sacks",
-            cutoff: "2:00 PM",
-            deliveryDays: "Tuesday & Thursday (8:00 AM – 12:00 PM)",
-            earlyDiscount: "2% 10 Net 30",
-            scheduleDesc: "Dry goods dock only. Keep dry and protected from rain or damp floors.",
-            bankName: "Bank of the Philippine Islands (BPI)",
-            accountName: "BakeCraft Milling & Supplies Co",
-            accountNumber: "3390-1288-45",
-            bankSwift: "BOPIPHMM",
-            bankInstructions: "Provide PO number in bank reference"
-        },
-        catalog: [
-            {
-                itemMasterSku: "RAW-306",
-                sku: "BCM-FLR-025",
-                name: "All-Purpose Wheat Flour (Hard Wheat Blend)",
-                uomPurchased: "Sack (25 Kg)",
-                ratioQty: 25,
-                ratioUnit: "Kg",
-                cost: 980.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    },
-    {
-        id: "VND-ECO-016",
-        code: "VND-ECO-016",
-        legalName: "EcoPack Industrial Solutions Corp.",
-        tradeName: "EcoPack Food Packaging",
-        location: "Valenzuela City, Metro Manila",
-        email: "sales@ecopackindustrial.ph",
-        tin: "008-332-901-000-VAT",
-        address: "88 Malinta Industrial Road, Paso de Blas, Valenzuela City, Metro Manila, 1442",
-        category: "Packaging",
-        tagClass: "tag-packaging",
-        status: "Active Preferred",
-        avatarType: "building",
-        avatarText: "EP",
-        avatarBg: "#8b5cf6",
-        contacts: [
-            {
-                role: "sales",
-                roleLabel: "Sales Rep (For Placing Orders)",
-                roleClass: "role-sales",
-                name: "Jonathan Sy",
-                title: "Foodservice Packaging Director",
-                phone: "+63 917 221 4455",
-                email: "jonathan.sy@ecopackindustrial.ph",
-                notes: "Handles custom logo cup printing and bio-degradable certification."
-            },
-            {
-                role: "billing",
-                roleLabel: "Billing / Accounting Rep (Invoice Reconciliation)",
-                roleClass: "role-billing",
-                name: "Maricel Cheng",
-                title: "Credit Supervisor",
-                phone: "+63 918 882 3311",
-                email: "maricel@ecopackindustrial.ph",
-                notes: "Net 30 invoices reconciled on 20th of each month."
-            },
-            {
-                role: "dispatch",
-                roleLabel: "Warehouse / Dispatch Rep (Delivery Tracking)",
-                roleClass: "role-dispatch",
-                name: "Ricky Santos",
-                title: "Logistics Warehouse Foreman",
-                phone: "+63 920 554 9912",
-                email: "dispatch@ecopackindustrial.ph",
-                notes: "Dispatches covered box trucks with shrink-wrapped cartons."
-            }
-        ],
-        terms: {
-            payment: "Net 30",
-            leadTimeDays: 4,
-            rushTime: "24 Hours",
-            mov: 6000,
-            moq: "10 Cartons",
-            cutoff: "3:00 PM",
-            deliveryDays: "Wednesday & Saturday (9:00 AM – 3:00 PM)",
-            earlyDiscount: "1.5% 10 Net 30",
-            scheduleDesc: "Dry packaging cartons must be checked for undamaged carton seals.",
-            bankName: "China Banking Corporation",
-            accountName: "EcoPack Industrial Solutions Corp",
-            accountNumber: "188-2940-112",
-            bankSwift: "CHBKPHMM",
-            bankInstructions: "Email deposit slip to ar@ecopackindustrial.ph"
-        },
-        catalog: [
-            {
-                itemMasterSku: "PKG-501",
-                sku: "ECO-CUP-12OZ",
-                name: "Hot Coffee Paper Cups 12oz (PLA Lined)",
-                uomPurchased: "Sleeve (1000 Pcs)",
-                ratioQty: 1000,
-                ratioUnit: "Pc",
-                cost: 4500.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            },
-            {
-                itemMasterSku: "PKG-502",
-                sku: "ECO-BX-KRAFT",
-                name: "Kraft Takeout Food Boxes (Leakproof)",
-                uomPurchased: "Bundle (500 Pcs)",
-                ratioQty: 500,
-                ratioUnit: "Pc",
-                cost: 4100.00,
-                validity: "Valid until Dec 31, 2026",
-                syncedWithItemMaster: true
-            }
-        ]
-    }
-];
+const SEEDED_VENDORS = [];
 
 // Active Working Database
-let VENDOR_DATABASE = JSON.parse(JSON.stringify(SEEDED_VENDORS));
-let currentVendorId = "VND-MAG-013";
+let VENDOR_DATABASE = [];
+let currentVendorId = "";
 let activeFilterCategory = "all";
 let activeTabId = "tab-general";
 
@@ -1404,7 +91,7 @@ function sanitizeVendor(v) {
     if (!t.bankName) t.bankName = 'BDO Unibank';
     if (!t.accountName) t.accountName = v.legalName || 'Magnolia Fresh Dairy Philippines, Inc.';
     if (!t.accountNumber) t.accountNumber = '0012-3456-7890';
-    if (!t.bankBranch) t.bankBranch = t.bankSwift || 'Pasig-Ortigas Branch';
+    if (!t.bankBranch) t.bankBranch = t.bankSwift || '';
     if (t.leadTimeDays === undefined) t.leadTimeDays = 2;
     if (t.mov === undefined) t.mov = 5000;
     if (!t.moq) t.moq = '5 Cases';
@@ -1568,119 +255,147 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /**
- * Persist / Load from LocalStorage (Upgraded to v6 schema with deep fallback)
+ * Persist / Load Vendor Records via Laravel SQLite Database APIs
  */
-function saveToLocalStorage() {
+async function persistVendorToDb(vendor) {
+    if (!vendor) return null;
+    const routes = window.VendorMasterlistConfig?.routes || {};
+    const csrf = window.VendorMasterlistConfig?.csrfToken || document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const primaryContact = (vendor.contacts || []).find(c => c.isDefault) || (vendor.contacts || [])[0] || {};
+
+    const payload = {
+        id: vendor.dbId ? Number(vendor.dbId) : null,
+        vendor_code: vendor.code || vendor.id || ('VND-' + Date.now()),
+        legal_name: vendor.legalName || 'Vendor',
+        trade_name: vendor.tradeName || vendor.legalName || 'Vendor',
+        category: vendor.category || 'General Supplier',
+        contact_person: primaryContact.name || '',
+        email: vendor.email || primaryContact.email || '',
+        phone: primaryContact.phone || '',
+        address: vendor.address || vendor.billingAddress || '',
+        tax_id: vendor.tin || '',
+        payment_terms: vendor.terms?.payment || vendor.paymentTerms || 'Net 30 Days',
+        sourcing_channel: vendor.sourcingChannel || 'commercial',
+        profile_meta: {
+            status: vendor.status || 'Active Preferred',
+            location: vendor.location || '',
+            vatType: vendor.vatType || '',
+            ewtRate: vendor.ewtRate || '',
+            entityType: vendor.entityType || '',
+            sameAsBilling: Boolean(vendor.sameAsBilling),
+            dispatchAddress: vendor.dispatchAddress || vendor.address || '',
+            contacts: Array.isArray(vendor.contacts) ? vendor.contacts : [],
+            terms: vendor.terms || {},
+            catalog: Array.isArray(vendor.catalog) ? vendor.catalog : [],
+        },
+    };
+
     try {
-        localStorage.setItem('rms_vendor_database_v6', JSON.stringify(VENDOR_DATABASE));
-    } catch (e) {
-        console.warn('LocalStorage error:', e);
+        const resp = await fetch(routes.saveVendor || '/purchase/api/vendors/save', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': csrf,
+            },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success || !data.vendor) {
+            throw new Error(data.message || 'Failed to save vendor to database.');
+        }
+        vendor.dbId = Number(data.vendor.dbId || data.vendor.id);
+        return data.vendor;
+    } catch (err) {
+        if (typeof showToast === 'function') {
+            showToast(err.message || 'Database error saving vendor.', 'error');
+        }
+        return null;
     }
+}
+
+function saveToLocalStorage() {
+    // Database-backed persistence: trigger background sync for active vendor if present
+    const activeVendor = (VENDOR_DATABASE || []).find(v => v.id === currentVendorId);
+    if (activeVendor) {
+        persistVendorToDb(activeVendor);
+    }
+}
+
+function mapServerVendorToClient(v) {
+    const meta = (v && typeof v.profile_meta === 'object' && v.profile_meta !== null) ? v.profile_meta : {};
+    const contacts = Array.isArray(meta.contacts) && meta.contacts.length > 0
+        ? meta.contacts
+        : [
+            {
+                name: v.contact_person || 'Procurement Contact',
+                title: 'Account Representative',
+                email: v.email || '',
+                phone: v.phone || '',
+                role: 'sales',
+                isDefault: true
+            }
+        ];
+
+    return {
+        id: v.vendor_code || ('VND-' + v.id),
+        code: v.vendor_code || ('VND-' + v.id),
+        dbId: Number(v.dbId || v.id),
+        legalName: v.legal_name || v.trade_name || 'Vendor',
+        tradeName: v.trade_name || v.legal_name || 'Vendor',
+        tin: v.tax_id || '--',
+        category: v.category || 'Supplies',
+        tagClass: `tag-${String(v.category || 'supplies').toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        status: meta.status || (v.is_active ? 'Active' : 'Inactive'),
+        location: meta.location || '',
+        email: v.email || '',
+        vatType: meta.vatType || '',
+        ewtRate: meta.ewtRate || '',
+        entityType: meta.entityType || '',
+        sameAsBilling: Boolean(meta.sameAsBilling),
+        rating: 4.8,
+        paymentTerms: v.payment_terms || 'Net 30 Days',
+        sourcingChannel: v.sourcing_channel || 'commercial',
+        leadTimeDays: parseInt((meta.terms && meta.terms.leadTimeDays) || v.lead_time_days || 3, 10),
+        address: v.address || '',
+        billingAddress: v.address || '',
+        dispatchAddress: meta.dispatchAddress || v.address || '',
+        contacts,
+        terms: meta.terms || { payment: v.payment_terms || 'Net 30 Days', leadTimeDays: 3, mov: 0 },
+        catalog: Array.isArray(meta.catalog) ? meta.catalog : []
+    };
 }
 
 function loadFromLocalStorage() {
     try {
         loadCustomCategories();
+        localStorage.removeItem('rms_vendor_database_v6');
+        localStorage.removeItem('rms_vendor_database_v5');
 
         const serverVendors = window.VendorMasterlistConfig?.data?.initialVendors;
         let dbVendorsMapped = [];
         if (Array.isArray(serverVendors) && serverVendors.length > 0) {
-            dbVendorsMapped = serverVendors.map(v => ({
-                id: v.vendor_code || ('VND-' + v.id),
-                code: v.vendor_code || ('VND-' + v.id),
-                dbId: v.id,
-                legalName: v.legal_name || v.trade_name || 'Vendor',
-                tradeName: v.trade_name || v.legal_name || 'Vendor',
-                tin: v.tax_id || v.tax_identification_number || '--',
-                category: v.category || v.vendor_type || 'Supplies',
-                status: v.is_active ? 'Active' : 'Inactive',
-                rating: 4.8,
-                paymentTerms: v.payment_terms || 'Net 30 Days',
-                leadTimeDays: parseInt(v.lead_time_days || 3, 10),
-                address: v.address || '',
-                billingAddress: v.address || '',
-                dispatchAddress: v.address || '',
-                contacts: [
-                    {
-                        name: v.contact_person || 'Procurement Contact',
-                        title: 'Account Representative',
-                        email: v.email || '',
-                        phone: v.phone || '',
-                        role: 'sales'
-                    }
-                ],
-                catalog: []
-            }));
+            dbVendorsMapped = serverVendors.map(mapServerVendorToClient);
         }
 
-        const cached = localStorage.getItem('rms_vendor_database_v6');
-        if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                parsed.forEach(v => sanitizeVendor(v));
-                VENDOR_DATABASE = parsed;
-                // Merge in any database vendors that aren't already present in VENDOR_DATABASE
-                if (dbVendorsMapped.length > 0) {
-                    dbVendorsMapped.forEach(dbV => {
-                        const existingIdx = VENDOR_DATABASE.findIndex(x => 
-                            String(x.id).toLowerCase() === String(dbV.id).toLowerCase() ||
-                            String(x.code).toLowerCase() === String(dbV.code).toLowerCase() ||
-                            (dbV.dbId && String(x.id).toLowerCase() === String(dbV.dbId).toLowerCase())
-                        );
-                        if (existingIdx !== -1) {
-                            VENDOR_DATABASE[existingIdx] = { ...VENDOR_DATABASE[existingIdx], ...dbV };
-                        } else {
-                            VENDOR_DATABASE.push(dbV);
-                        }
-                    });
-                    saveToLocalStorage();
-                }
-                return;
-            }
-        }
-        // Fallback migration from older schemas
-        const oldV5 = localStorage.getItem('rms_vendor_database_v5');
-        if (oldV5) {
-            const parsed = JSON.parse(oldV5);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                parsed.forEach(v => sanitizeVendor(v));
-                VENDOR_DATABASE = parsed;
-                if (dbVendorsMapped.length > 0) {
-                    dbVendorsMapped.forEach(dbV => {
-                        const existingIdx = VENDOR_DATABASE.findIndex(x => 
-                            String(x.id).toLowerCase() === String(dbV.id).toLowerCase() ||
-                            String(x.code).toLowerCase() === String(dbV.code).toLowerCase()
-                        );
-                        if (existingIdx !== -1) {
-                            VENDOR_DATABASE[existingIdx] = { ...VENDOR_DATABASE[existingIdx], ...dbV };
-                        } else {
-                            VENDOR_DATABASE.push(dbV);
-                        }
-                    });
-                }
-                saveToLocalStorage();
-                return;
-            }
-        }
-        if (dbVendorsMapped.length > 0) {
-            VENDOR_DATABASE = dbVendorsMapped;
-        }
+        VENDOR_DATABASE = dbVendorsMapped;
         VENDOR_DATABASE.forEach(v => sanitizeVendor(v));
-        saveToLocalStorage();
+        if (VENDOR_DATABASE.length > 0 && !VENDOR_DATABASE.some(v => v.id === currentVendorId)) {
+            currentVendorId = VENDOR_DATABASE[0].id;
+        }
     } catch (e) {
-        console.warn('LocalStorage parse error:', e);
+        console.warn('Vendor store initialization error:', e);
+        VENDOR_DATABASE = [];
     }
 }
 
 function resetVendorDatabaseToDefaults() {
-    if (confirm('Reset vendor directory to factory default seed data? Any unsaved edits will be refreshed.')) {
+    if (confirm('Refresh vendor directory from server database?')) {
         localStorage.removeItem('rms_vendor_database_v6');
         localStorage.removeItem('rms_vendor_database_v5');
         localStorage.removeItem('rms_vendor_database_v4');
         localStorage.removeItem('rms_vendor_database_v3');
-        VENDOR_DATABASE = JSON.parse(JSON.stringify(SEEDED_VENDORS));
-        VENDOR_DATABASE.forEach(v => sanitizeVendor(v));
-        saveToLocalStorage();
+        loadFromLocalStorage();
         activeFilterCategory = 'all';
         renderModularCategoryFilters();
         renderKanbanCards();
@@ -1688,7 +403,7 @@ function resetVendorDatabaseToDefaults() {
             hydrateVendorProfile(currentVendorId);
         }
         updateDirectoryMetrics();
-        showToast('✓ Vendor directory reset to factory standards!', 'success');
+        showToast('✓ Vendor directory refreshed from server!', 'success');
     }
 }
 
@@ -2127,7 +842,7 @@ function hydrateVendorProfile(vendorId) {
     setVal('editBankName', t.bankName || 'BDO Unibank');
     setVal('editBankAccountName', t.accountName || vendor.legalName);
     setVal('editBankAccountNumber', t.accountNumber || '0012-3456-7890');
-    setVal('editBankBranch', t.bankBranch || 'Pasig-Ortigas Branch');
+    setVal('editBankBranch', t.bankBranch || '');
 
     // 3. Logistics, Lead Time & Constraints
     setVal('editLeadTimeDays', t.leadTimeDays !== undefined ? t.leadTimeDays : 2);
@@ -3580,7 +2295,7 @@ function handleNewVendorCategoryChange(val) {
     }
 }
 
-function handleSaveNewVendor(event) {
+async function handleSaveNewVendor(event) {
     if (event) event.preventDefault();
     const legalName = document.getElementById('newLegalName').value;
     const tradeName = document.getElementById('newTradeName').value;
@@ -3601,7 +2316,7 @@ function handleSaveNewVendor(event) {
 
     const newVendor = {
         id: code || `VND-${Date.now()}`,
-        code,
+        code: code || `VND-${Date.now()}`,
         legalName,
         tradeName,
         location,
@@ -3623,7 +2338,8 @@ function handleSaveNewVendor(event) {
                 title: "Key Account Lead",
                 phone: "+63 900 000 0000",
                 email: email,
-                notes: "Primary account representative"
+                notes: "Primary account representative",
+                isDefault: true
             }
         ],
         terms: {
@@ -3645,13 +2361,16 @@ function handleSaveNewVendor(event) {
         catalog: []
     };
 
+    const saved = await persistVendorToDb(newVendor);
+    if (!saved) return;
+
     VENDOR_DATABASE.unshift(newVendor);
-    saveToLocalStorage();
+    currentVendorId = newVendor.id;
     renderModularCategoryFilters();
     renderKanbanCards();
     updateDirectoryMetrics();
     closeModal('addVendorModal');
-    showToast(`✓ Supplier ${legalName} registered successfully under ${category}!`, 'success');
+    showToast(`✓ Supplier ${legalName} saved to database under ${category}!`, 'success');
 }
 
 /**
