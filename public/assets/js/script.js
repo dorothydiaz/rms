@@ -1333,6 +1333,11 @@ document.addEventListener('DOMContentLoaded', () => {
 // Universal DataTables-Style Table Sorter for All RMS Tables
 // =========================================================================
 function initRmsTableSorting() {
+    if (window.RmsTableSort && typeof window.RmsTableSort.refresh === 'function') {
+        window.RmsTableSort.refresh();
+        return;
+    }
+
     const tableSelectors = [
         'table.hr-table',
         'table.datatable',
@@ -1344,16 +1349,21 @@ function initRmsTableSorting() {
         'table.bom-table',
         'table.inv-master-table',
         'table.hr-recent-table',
-        'table.rms-table'
+        'table.rms-table',
+        'table.acct-table',
+        'table.adj-table',
+        'table.ob-table',
+        'table.ess-table'
     ].join(', ');
 
     const tables = document.querySelectorAll(tableSelectors);
 
     tables.forEach(table => {
         // Skip tables explicitly marked as non-sortable or matrix grid schedules
-        if (table.classList.contains('sched-matrix-table') || 
-            table.classList.contains('no-sort') || 
+        if (table.classList.contains('sched-matrix-table') ||
+            table.classList.contains('no-sort') ||
             table.getAttribute('data-no-sort') === 'true' ||
+            table.getAttribute('data-rms-no-sort') === '1' ||
             table.closest('.sched-matrix-wrapper') ||
             table.closest('.sched-matrix-container')) {
             return;
@@ -1361,9 +1371,12 @@ function initRmsTableSorting() {
 
         // Skip tables with their own custom sorting implementation
         if (table.getAttribute('data-custom-sort') === 'true' ||
+            table.getAttribute('data-rms-custom-sort') === '1' ||
             table.id === 'employeesDirectoryTable' ||
             table.id === 'companiesTable' ||
-            table.id === 'documentsTable') {
+            table.id === 'documentsTable' ||
+            table.id === 'employeePermissionsTable' ||
+            table.id === 'empSelectionTable') {
             return;
         }
 
@@ -1376,38 +1389,30 @@ function initRmsTableSorting() {
         if (!headerRow) return;
 
         const ths = Array.from(headerRow.querySelectorAll('th'));
-        
+
         ths.forEach((th, colIndex) => {
             // Check if column is an action column or explicitly non-sortable
             const rawText = th.textContent.trim().toUpperCase();
             const actionLabels = ['ACTIONS', 'ACTION', 'WORKFLOW ACTIONS', 'MANUAL PUNCH', 'MANUAL', 'ADJUST', 'SELECT', 'ALL', '#', '', 'OPERATIONS', 'PREVIEW'];
-            const isActionCol = th.classList.contains('no-sort') || 
+            const colId = (th.getAttribute('data-col-id') || '').toLowerCase();
+            const isActionCol = th.classList.contains('no-sort') ||
                                 th.classList.contains('non-sortable') ||
+                                th.classList.contains('th-actions-sticky') ||
+                                th.classList.contains('th-action') ||
                                 th.getAttribute('data-sortable') === 'false' ||
                                 th.hasAttribute('onclick') ||
+                                colId === 'actions' ||
+                                colId === 'action' ||
                                 actionLabels.includes(rawText) ||
-                                th.querySelector('input[type="checkbox"]');
+                                th.querySelector('input[type="checkbox"], .rfq-th-settings-btn, .uom-th-settings-btn');
 
             if (isActionCol) return;
 
-            // Mark as sortable if not already
+            // Mark as sortable without mutating th.innerHTML or injecting wrapping divs/icons
             if (!th.classList.contains('sortable')) {
                 th.classList.add('sortable');
-                th.setAttribute('title', `Click to sort by ${th.textContent.trim()} (Ascending / Descending)`);
-
-                // If not already wrapped with sort-icon
-                if (!th.querySelector('.sort-icon')) {
-                    const currentHtml = th.innerHTML.trim();
-                    th.innerHTML = `
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;">
-                            <span>${currentHtml}</span>
-                            <span style="display: inline-flex; align-items: center; flex-shrink: 0;">
-                                <span class="sort-badge asc">ASC</span>
-                                <span class="sort-badge desc">DESC</span>
-                                <span class="sort-icon"><i class="ph ph-arrows-down-up"></i></span>
-                            </span>
-                        </div>
-                    `;
+                if (!th.getAttribute('title')) {
+                    th.setAttribute('title', `Click to sort by ${th.textContent.trim()} (Ascending / Descending)`);
                 }
             }
 
@@ -1416,11 +1421,11 @@ function initRmsTableSorting() {
             th.dataset.rmsSortBound = 'true';
 
             th.addEventListener('click', (e) => {
-                // Don't trigger if clicked on an input, button, select, or link inside th
-                if (e.target.closest('input, button, select, a, label')) return;
+                // Don't trigger if clicked on an input, button, select, link, or column resizer inside th
+                if (e.target.closest('input, button, select, a, label, [class*="col-resizer"]')) return;
 
                 // Cycle sort state: none -> asc -> desc -> none
-                let currentDir = th.dataset.sortDir || 'none';
+                const currentDir = th.dataset.sortDir || 'none';
                 let nextDir = 'asc';
                 if (currentDir === 'asc') nextDir = 'desc';
                 else if (currentDir === 'desc') nextDir = 'none';
@@ -1429,17 +1434,11 @@ function initRmsTableSorting() {
                 ths.forEach(otherTh => {
                     otherTh.classList.remove('sorted-asc', 'sorted-desc');
                     otherTh.dataset.sortDir = 'none';
-                    const icon = otherTh.querySelector('.sort-icon i');
-                    if (icon) icon.className = 'ph ph-arrows-down-up';
                 });
 
                 if (nextDir !== 'none') {
                     th.classList.add(nextDir === 'asc' ? 'sorted-asc' : 'sorted-desc');
                     th.dataset.sortDir = nextDir;
-                    const icon = th.querySelector('.sort-icon i');
-                    if (icon) {
-                        icon.className = nextDir === 'asc' ? 'ph ph-caret-up' : 'ph ph-caret-down';
-                    }
                 }
 
                 // Perform sorting on tbody rows

@@ -6,16 +6,35 @@
 (function () {
     // Tables that already ship their own column visibility settings (RFQ / PO / UOM / Stock In / Products / Internal Transfer): still receive global column sorting unless data-rms-custom-sort="1".
     const OWN_SETTINGS_IDS = ['rfqDirectoryTable', 'poDirectoryTable', 'uomDirectoryTable', 'queueTable', 'trfQueueTable', 'masterProductTable', 'stocksOverviewTable', 'schedMatrixTable', 'whLocationsTable', 'apBillsRegisterTable', 'apVendorOpenBalancesTable'];
-    const TABLE_SELECTOR = 'table.hr-table, table.vendor-table, table.prd-table, table.bom-table, table.rr-table, table.biz-table, table.org-dir-table, table.trf-table, table.out-table, table.wst-table, table.stk-table, table.uom-table, table.inv-master-table, table.rfq-table, table.po-table, .content-area table';
-    const EXCLUDE = '.swal2-container, .inv-subtable, .rfq-subtable, .uom-subtable, .stk-subtable, .grn-items-table, #intakeTable, #wbItemsTable, #rfqTableContainer table, #poItemsTable, .sched-matrix-table, .mockup-table, [id*="print"], [data-rms-no-sort="1"]';
+    const TABLE_SELECTOR = 'table.hr-table, table.vendor-table, table.prd-table, table.bom-table, table.rr-table, table.biz-table, table.org-dir-table, table.trf-table, table.out-table, table.wst-table, table.stk-table, table.uom-table, table.inv-master-table, table.rfq-table, table.po-table, table.acct-table, table.adj-table, table.ob-table, table.ess-table, table.datatable, table.table-sortable, table.rms-table, .content-area table';
+    const EXCLUDE = '.swal2-container, .inv-subtable, .rfq-subtable, .uom-subtable, .stk-subtable, .grn-items-table, .acct-lines-table, .bom-lines-table, #intakeTable, #wbItemsTable, #rfqTableContainer table, #poItemsTable, #outBuilderTable, #bomIngredientsTable, #bomOutputsTable, #jeLinesTable, #apBillLinesTable, #arInvoiceLinesTable, #apPmtAllocationsTable, #arRcpAllocationsTable, #cbLiqItemsTable, .ap-vendor-pos-subtable, .sched-matrix-table, .mockup-table, .no-sort, [id*="print"], [data-no-sort="true"], [data-rms-no-sort="1"]';
+    const CUSTOM_SORT_TABLE_IDS = new Set([
+        'employeesDirectoryTable',
+        'companiesTable',
+        'documentsTable',
+        'employeePermissionsTable',
+        'empSelectionTable',
+    ]);
     let seq = 0;
     const STORE = 'rms_tbl_hidden_cols_v1:';
     let openDropdown = null;
 
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+    function isTableSortDisabled(table) {
+        if (!table) return true;
+        if (table.dataset.rmsCustomSort === '1' || table.dataset.rmsNoSort === '1') return true;
+        if (table.getAttribute('data-custom-sort') === 'true' || table.getAttribute('data-no-sort') === 'true') return true;
+        if (table.classList.contains('no-sort') || table.classList.contains('sched-matrix-table')) return true;
+        if (table.closest('.sched-matrix-wrapper, .sched-matrix-container')) return true;
+        if (CUSTOM_SORT_TABLE_IDS.has(table.id)) return true;
+        return false;
+    }
+
     function headers(table) {
-        return Array.from(table.querySelectorAll('thead tr:first-child > th'));
+        const trs = table.querySelectorAll('thead tr');
+        if (!trs.length) return [];
+        return Array.from(trs[trs.length - 1].children).filter((el) => el.tagName === 'TH');
     }
 
     function labelOf(th) {
@@ -113,22 +132,41 @@
     }
 
     function isColumnSortable(th) {
-        if (!th || th.dataset.noSort === 'true' || th.hasAttribute('onclick')) return false;
-        if (th.querySelector('input[type="checkbox"], input[type="radio"], .rfq-th-settings-btn, .uom-th-settings-btn')) {
-            // Allow if it has meaningful label text alongside no checkbox; skip checkbox-only or actions settings header
-            if (th.querySelector('input[type="checkbox"], input[type="radio"]')) return false;
+        if (!th || th.colSpan > 1 || th.dataset.noSort === 'true' || th.getAttribute('data-sortable') === 'false' || th.hasAttribute('onclick')) {
+            return false;
         }
-        const txt = labelOf(th).replace(/[▲▼↕]/g, '').trim();
+        if (
+            th.classList.contains('no-sort') ||
+            th.classList.contains('non-sortable') ||
+            th.classList.contains('modal-sort-th') ||
+            th.classList.contains('th-actions-sticky') ||
+            th.classList.contains('th-action') ||
+            th.classList.contains('wh-th-actions')
+        ) {
+            return false;
+        }
+        const colId = (th.dataset.colId || '').toLowerCase();
+        if (colId === 'actions' || colId === 'action' || colId === 'select' || colId === 'checkbox') {
+            return false;
+        }
+        if (th.querySelector('input[type="checkbox"], input[type="radio"], .rfq-th-settings-btn, .uom-th-settings-btn, .rms-col-gear')) {
+            return false;
+        }
+        const titleEl = th.querySelector('.rfq-th-title, .uom-th-title, .wh-th-title-txt, .th-content-label');
+        const txt = (titleEl ? titleEl.textContent : labelOf(th)).replace(/[▲▼↕]/g, '').replace(/\s+/g, ' ').trim();
         if (!txt || txt === '#' || /^no\.?$/i.test(txt)) return false;
-        if (/^(action|actions|delete|remove|manage|select)$/i.test(txt)) return false;
+        if (/^(action|actions|workflow actions|manual punch|manual|adjust|delete|remove|manage|select|all|operations|preview)$/i.test(txt)) {
+            return false;
+        }
         return true;
     }
 
     function attachSortHeaders(table) {
-        if (!table || table.dataset.rmsCustomSort === '1' || table.dataset.rmsNoSort === '1') return;
+        if (isTableSortDisabled(table)) return;
         const ths = headers(table);
         if (ths.length < 2) return;
         ths.forEach((th) => {
+            th.querySelectorAll('.rms-sort-icon').forEach((n) => n.remove());
             if (!isColumnSortable(th)) return;
             if (!th.classList.contains('rms-sortable-th')) {
                 th.classList.add('rms-sortable-th');
@@ -142,48 +180,143 @@
             if (!th.getAttribute('title')) {
                 th.setAttribute('title', 'Click to sort ascending / descending');
             }
-            if (!th.querySelector('.rms-sort-icon')) {
-                const icon = document.createElement('span');
-                icon.className = 'rms-sort-icon';
-                icon.setAttribute('aria-hidden', 'true');
-                th.appendChild(icon);
-            }
         });
     }
 
-    function parseSortableCellValue(cell) {
-        if (!cell) return { empty: true, kind: 'str', val: '' };
-        const explicit = cell.getAttribute('data-sort-value');
-        let raw = explicit !== null ? explicit : (cell.textContent || '');
-        raw = String(raw).replace(/\s+/g, ' ').trim();
-        if (!raw || raw === '—' || raw === '-' || raw === '--' || /^n\/a$/i.test(raw)) {
-            return { empty: true, kind: 'str', val: '' };
+    function tryParseScalar(rawStr) {
+        const str = String(rawStr || '').replace(/\s+/g, ' ').trim();
+        if (!str || str === '—' || str === '-' || str === '--' || /^(?:n\/a|none)$/i.test(str)) {
+            return null;
         }
 
-        // Numeric / Currency / Percentage detection (e.g. ₱12,450.00, +5.20, -10%, 1,234.50)
-        const numericCleaned = raw.replace(/[₱$€£,\s%+]/g, '');
-        if (/^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(numericCleaned)) {
-            return { empty: false, kind: 'num', val: parseFloat(numericCleaned) };
+        // Accounting negatives: "(₱ 500.00)" or "(120.50)"
+        let negativeParen = false;
+        let work = str;
+        if (/^\(.*\)$/.test(work)) {
+            negativeParen = true;
+            work = work.slice(1, -1).trim();
         }
 
-        // Leading number + unit (e.g. "25.00 kg", "12 Orders", "3 Days")
-        const unitMatch = raw.match(/^([+-]?\d[\d,]*(?:\.\d+)?)\s*[a-zA-Z%]+$/);
+        // Currency / numeric / percentage: e.g. "₱12,450.00", "PHP 1,200", "$50.5", "+5.20", "-10%"
+        const numericCleaned = work.replace(/php/gi, '').replace(/[₱$€£,\s%+]/g, '');
+        if (/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(numericCleaned)) {
+            let num = parseFloat(numericCleaned);
+            if (negativeParen) num = -Math.abs(num);
+            return { empty: false, kind: 'num', val: num };
+        }
+
+        // Leading number + unit: e.g. "25.00 kg", "12 Orders", "3 Days"
+        const unitMatch = work.match(/^([+-]?\d[\d,]*(?:\.\d+)?)\s*(?:hrs?|hours?|days?|day\(s\)|mins?|minutes?|secs?|kg|g|mg|l|ml|pcs?|packs?|boxes?|units?|items?|orders?|staff|employees|lines?|%|[a-zA-Z]{1,6})$/i);
         if (unitMatch) {
-            return { empty: false, kind: 'num', val: parseFloat(unitMatch[1].replace(/,/g, '')) };
+            let num = parseFloat(unitMatch[1].replace(/,/g, ''));
+            if (negativeParen) num = -Math.abs(num);
+            return { empty: false, kind: 'num', val: num };
         }
 
         // Date / Timestamp detection
-        if (/^\d{4}-\d{2}-\d{2}/.test(raw) || /^[A-Za-z]{3,9}\s+\d{1,2},\s+\d{4}/.test(raw) || /^\d{1,2}\/\d{1,2}\/\d{4}/.test(raw)) {
-            const ts = Date.parse(raw.replace('•', ''));
+        if (/^\d{4}-\d{2}-\d{2}/.test(work) || /^[A-Za-z]{3,9}\s+\d{1,2}(?:,\s*\d{4})?/.test(work) || /^\d{1,2}\/\d{1,2}\/\d{4}/.test(work)) {
+            const ts = Date.parse(work.replace(/[•|]/g, ' '));
             if (!isNaN(ts)) {
                 return { empty: false, kind: 'num', val: ts };
             }
         }
 
-        return { empty: false, kind: 'str', val: raw };
+        // Time detection: e.g. "08:30 AM", "14:15:00"
+        const timeMatch = work.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i);
+        if (timeMatch && !work.includes('/')) {
+            let hrs = parseInt(timeMatch[1], 10);
+            const mins = parseInt(timeMatch[2], 10);
+            const secs = timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
+            const meridiem = timeMatch[4] ? timeMatch[4].toUpperCase() : null;
+            if (meridiem === 'PM' && hrs < 12) hrs += 12;
+            if (meridiem === 'AM' && hrs === 12) hrs = 0;
+            return { empty: false, kind: 'num', val: hrs * 3600 + mins * 60 + secs };
+        }
+
+        return null;
+    }
+
+    function parseSortableCellValue(cell) {
+        if (!cell) return { empty: true, kind: 'str', val: '' };
+
+        const explicit =
+            cell.getAttribute('data-sort-value') ??
+            cell.getAttribute('data-sort') ??
+            cell.getAttribute('data-value') ??
+            cell.getAttribute('data-date') ??
+            cell.getAttribute('data-timestamp');
+
+        if (explicit !== null && explicit !== '') {
+            const cleanedExplicit = String(explicit).replace(/\s+/g, ' ').trim();
+            if (!cleanedExplicit || cleanedExplicit === '—' || cleanedExplicit === '-' || cleanedExplicit === '--' || /^(?:n\/a|none)$/i.test(cleanedExplicit)) {
+                return { empty: true, kind: 'str', val: '' };
+            }
+            const parsedExplicit = tryParseScalar(cleanedExplicit);
+            if (parsedExplicit) return parsedExplicit;
+            return { empty: false, kind: 'str', val: cleanedExplicit };
+        }
+
+        const input = cell.querySelector('input, select');
+        const visibleText = typeof cell.innerText === 'string' ? cell.innerText : (cell.textContent || '');
+        if (input && !visibleText.replace(/\s+/g, '').length) {
+            const v = String(input.value || '').trim();
+            if (!v) return { empty: true, kind: 'str', val: '' };
+            const parsedInput = tryParseScalar(v);
+            return parsedInput || { empty: false, kind: 'str', val: v };
+        }
+
+        const rawLines = String(visibleText)
+            .split(/\r?\n/)
+            .map((l) => l.replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+
+        if (!rawLines.length) {
+            return { empty: true, kind: 'str', val: '' };
+        }
+
+        const firstLine = rawLines[0];
+        if (rawLines.length === 1 && (firstLine === '—' || firstLine === '-' || firstLine === '--' || /^(?:n\/a|none)$/i.test(firstLine))) {
+            return { empty: true, kind: 'str', val: '' };
+        }
+
+        // Test first line first so multi-line cells (e.g. "₱ 12,450.00\n3 items") sort by primary value
+        const parsedFirst = tryParseScalar(firstLine);
+        if (parsedFirst) return parsedFirst;
+
+        const joined = rawLines.join(' ');
+        const parsedJoined = tryParseScalar(joined);
+        if (parsedJoined) return parsedJoined;
+
+        return { empty: false, kind: 'str', val: joined };
+    }
+
+    function isPinnedRow(row) {
+        if (!row) return false;
+        if (
+            row.classList.contains('no-results-row') ||
+            row.classList.contains('empty-row') ||
+            row.classList.contains('total-row') ||
+            row.classList.contains('summary-row') ||
+            row.id === 'noEmpResultsRow'
+        ) {
+            return true;
+        }
+        return false;
+    }
+
+    function isChildDetailRow(row) {
+        if (!row) return false;
+        if (row.hasAttribute('data-parent') || row.hasAttribute('data-parent-id')) return true;
+        const cls = row.className || '';
+        if (/(?:expand|detail|sub-row|child-row)/i.test(cls)) return true;
+        if (row.cells && row.cells.length <= 1 && row.cells[0] && row.cells[0].colSpan > 1 && !isPinnedRow(row)) {
+            return true;
+        }
+        return false;
     }
 
     function sortTableByColumn(table, colIdx, forcedDir = null) {
+        if (isTableSortDisabled(table)) return;
         const tbody = table.tBodies && table.tBodies[0];
         if (!tbody) return;
 
@@ -203,49 +336,94 @@
         const rows = Array.from(tbody.rows);
         if (rows.length <= 1) return;
 
-        // Skip empty-state or colspan summary rows cleanly
-        const sortableRows = [];
+        const groups = [];
         const pinnedRows = [];
-        rows.forEach((row) => {
-            if (row.cells.length <= 1 && row.cells[0]?.colSpan > 1) {
-                pinnedRows.push(row);
-            } else {
-                sortableRows.push(row);
+        let lastGroup = null;
+
+        rows.forEach((row, idx) => {
+            if (typeof row._rmsOrigIdx === 'undefined') {
+                row._rmsOrigIdx = idx;
             }
+            if (isPinnedRow(row)) {
+                pinnedRows.push(row);
+                lastGroup = null;
+                return;
+            }
+            if (isChildDetailRow(row)) {
+                if (lastGroup) {
+                    lastGroup.extras.push(row);
+                } else {
+                    pinnedRows.push(row);
+                }
+                return;
+            }
+            const group = { main: row, extras: [], origIdx: row._rmsOrigIdx };
+            groups.push(group);
+            lastGroup = group;
         });
-        if (sortableRows.length <= 1) return;
+
+        if (groups.length <= 1) return;
 
         const factor = dir === 'descending' ? -1 : 1;
-        sortableRows.sort((rowA, rowB) => {
-            const a = parseSortableCellValue(rowA.cells[colIdx]);
-            const b = parseSortableCellValue(rowB.cells[colIdx]);
+        groups.sort((grpA, grpB) => {
+            const a = parseSortableCellValue(grpA.main.cells[colIdx]);
+            const b = parseSortableCellValue(grpB.main.cells[colIdx]);
             if (a.empty && !b.empty) return 1;
             if (!a.empty && b.empty) return -1;
-            if (a.empty && b.empty) return 0;
-
-            if (a.kind === 'num' && b.kind === 'num') {
-                return (a.val - b.val) * factor;
+            if (!a.empty && !b.empty) {
+                let cmp = 0;
+                if (a.kind === 'num' && b.kind === 'num') {
+                    cmp = a.val - b.val;
+                } else {
+                    cmp = String(a.val).localeCompare(String(b.val), undefined, { numeric: true, sensitivity: 'base' });
+                }
+                if (cmp !== 0) return cmp * factor;
             }
-            return String(a.val).localeCompare(String(b.val), undefined, { numeric: true, sensitivity: 'base' }) * factor;
+            return grpA.origIdx - grpB.origIdx;
         });
 
         const frag = document.createDocumentFragment();
-        sortableRows.forEach((r) => frag.appendChild(r));
+        groups.forEach((g) => {
+            frag.appendChild(g.main);
+            g.extras.forEach((ex) => frag.appendChild(ex));
+        });
         pinnedRows.forEach((r) => frag.appendChild(r));
         tbody.appendChild(frag);
+
+        table.dispatchEvent(new CustomEvent('rmsTableSorted', {
+            bubbles: true,
+            detail: { table, tbody, colIndex: colIdx, direction: dir === 'ascending' ? 'asc' : 'desc' },
+        }));
+
+        if (typeof window.filterTimekeepingRows === 'function' && table.querySelector('.timekeeping-row')) {
+            window.filterTimekeepingRows();
+        }
+        if (typeof window.filterDeptsTable === 'function' && table.querySelector('.dept-row')) {
+            window.filterDeptsTable();
+        }
+        if (typeof window.refreshBranchPage === 'function' && table.querySelector('.branch-row')) {
+            window.refreshBranchPage();
+        }
+        if (typeof window.refreshPosPage === 'function' && table.querySelector('.pos-row')) {
+            window.refreshPosPage();
+        }
+        if (typeof window.refreshUsersPage === 'function' && table.querySelector('.user-row')) {
+            window.refreshUsersPage();
+        }
+        if (typeof window.refreshLogsPage === 'function' && table.querySelector('.log-row')) {
+            window.refreshLogsPage();
+        }
     }
 
     function handleSortableHeaderActivation(e) {
         const th = e.target.closest('th.rms-sortable-th');
         if (!th) return;
-        if (e.target.closest('button, a, input, select, textarea, label, .rfq-col-resizer, .rfq-th-settings-btn, .uom-th-settings-btn, .rms-col-gear, .grn-th-filter-btn')) {
+        if (e.target.closest('button, a, input, select, textarea, label, [class*="col-resizer"], .rfq-th-settings-btn, .uom-th-settings-btn, .rms-col-gear, .grn-th-filter-btn, .po-th-funnel-btn, .rfq-th-funnel-btn, .wh-th-info-btn')) {
             return;
         }
         const table = th.closest('table');
-        if (!table || table.dataset.rmsCustomSort === '1') return;
-        const tr = th.parentElement;
-        if (!tr) return;
-        const colIdx = Array.from(tr.children).indexOf(th);
+        if (isTableSortDisabled(table)) return;
+        const colIdx = headers(table).indexOf(th);
         if (colIdx >= 0) {
             sortTableByColumn(table, colIdx);
         }

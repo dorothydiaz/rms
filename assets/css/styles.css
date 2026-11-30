@@ -2855,7 +2855,12 @@ th.sortable,
 .inv-master-table th.sortable {
     cursor: pointer;
     user-select: none;
+    white-space: nowrap;
     transition: background 0.15s, color 0.15s;
+}
+th.sortable > div {
+    white-space: nowrap;
+    gap: 4px;
 }
 th.sortable:hover,
 .hr-table th.sortable:hover {
@@ -2864,11 +2869,12 @@ th.sortable:hover,
 }
 th.sortable .sort-icon,
 .hr-table th.sortable .sort-icon {
-    display: inline-flex;
+    display: none;
     align-items: center;
-    margin-left: 6px;
-    font-size: 13px;
-    color: #94a3b8;
+    margin-left: 4px;
+    font-size: 12px;
+    color: #7c3aed;
+    flex-shrink: 0;
     transition: color 0.15s;
 }
 th.sortable.sorted-asc,
@@ -2876,33 +2882,23 @@ th.sortable.sorted-desc,
 .hr-table th.sortable.sorted-asc,
 .hr-table th.sortable.sorted-desc {
     color: #7c3aed;
-    background: #f3e8ff !important;
+    background: #f5f3ff !important;
+    box-shadow: inset 0 -2px 0 #9333ea;
 }
 th.sortable.sorted-asc .sort-icon,
 th.sortable.sorted-desc .sort-icon,
 .hr-table th.sortable.sorted-asc .sort-icon,
 .hr-table th.sortable.sorted-desc .sort-icon {
+    display: inline-flex;
     color: #7c3aed;
 }
 th.sortable .sort-badge,
-.hr-table th.sortable .sort-badge {
-    font-size: 9.5px;
-    font-weight: 600;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: rgba(124, 58, 237, 0.15);
-    color: #7c3aed;
-    margin-right: 2px;
-    display: none;
-    letter-spacing: 0.04em;
-}
+.hr-table th.sortable .sort-badge,
 th.sortable.sorted-asc .sort-badge.asc,
-.hr-table th.sortable.sorted-asc .sort-badge.asc {
-    display: inline-block;
-}
+.hr-table th.sortable.sorted-asc .sort-badge.asc,
 th.sortable.sorted-desc .sort-badge.desc,
 .hr-table th.sortable.sorted-desc .sort-badge.desc {
-    display: inline-block;
+    display: none !important;
 }
 
 

@@ -3132,9 +3132,14 @@
 }
 
 #grnAppRoot .grn-th-sort-arrow {
+    display: none;
     font-size: 0.72rem;
     color: #94a3b8;
     flex-shrink: 0;
+}
+
+#grnAppRoot .grn-queue-sort-btn.is-sorted .grn-th-sort-arrow {
+    display: inline-flex;
 }
 
 #grnAppRoot .grn-th-filter-btn {

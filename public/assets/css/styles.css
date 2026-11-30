@@ -308,14 +308,13 @@ a { text-decoration: none; color: inherit; }
 .hr-table-wrapper::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 .hr-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; text-align: left; }
 .hr-table thead th, .hr-table th { position: sticky; top: 0; z-index: 10; background: #f8fafc !important; padding: 13px 18px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; border-bottom: 2px solid #e2e8f0; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05); }
-th.sortable, .hr-table th.sortable, .datatable th.sortable, .table-sortable th.sortable, .vendor-table th.sortable, .rfq-table th.sortable, .po-table th.sortable, .stk-table th.sortable, .bom-table th.sortable, .inv-master-table th.sortable { cursor: pointer; user-select: none; transition: background 0.15s, color 0.15s; }
+th.sortable, .hr-table th.sortable, .datatable th.sortable, .table-sortable th.sortable, .vendor-table th.sortable, .rfq-table th.sortable, .po-table th.sortable, .stk-table th.sortable, .bom-table th.sortable, .inv-master-table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+th.sortable > div { white-space: nowrap; gap: 4px; }
 th.sortable:hover, .hr-table th.sortable:hover { background: #f1f5f9 !important; color: #7c3aed; }
-th.sortable .sort-icon, .hr-table th.sortable .sort-icon { display: inline-flex; align-items: center; margin-left: 6px; font-size: 13px; color: #94a3b8; transition: color 0.15s; }
-th.sortable.sorted-asc, th.sortable.sorted-desc, .hr-table th.sortable.sorted-asc, .hr-table th.sortable.sorted-desc { color: #7c3aed; background: #f3e8ff !important; }
-th.sortable.sorted-asc .sort-icon, th.sortable.sorted-desc .sort-icon, .hr-table th.sortable.sorted-asc .sort-icon, .hr-table th.sortable.sorted-desc .sort-icon { color: #7c3aed; }
-th.sortable .sort-badge, .hr-table th.sortable .sort-badge { font-size: 9.5px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: rgba(124, 58, 237, 0.15); color: #7c3aed; margin-right: 2px; display: none; letter-spacing: 0.04em; }
-th.sortable.sorted-asc .sort-badge.asc, .hr-table th.sortable.sorted-asc .sort-badge.asc { display: inline-block; }
-th.sortable.sorted-desc .sort-badge.desc, .hr-table th.sortable.sorted-desc .sort-badge.desc { display: inline-block; }
+th.sortable .sort-icon, .hr-table th.sortable .sort-icon { display: none; align-items: center; margin-left: 4px; font-size: 12px; color: #7c3aed; flex-shrink: 0; transition: color 0.15s; }
+th.sortable.sorted-asc, th.sortable.sorted-desc, .hr-table th.sortable.sorted-asc, .hr-table th.sortable.sorted-desc { color: #7c3aed; background: #f5f3ff !important; box-shadow: inset 0 -2px 0 #9333ea; }
+th.sortable.sorted-asc .sort-icon, th.sortable.sorted-desc .sort-icon, .hr-table th.sortable.sorted-asc .sort-icon, .hr-table th.sortable.sorted-desc .sort-icon { display: inline-flex; color: #7c3aed; }
+th.sortable .sort-badge, .hr-table th.sortable .sort-badge, th.sortable.sorted-asc .sort-badge.asc, .hr-table th.sortable.sorted-asc .sort-badge.asc, th.sortable.sorted-desc .sort-badge.desc, .hr-table th.sortable.sorted-desc .sort-badge.desc { display: none !important; }
 .hr-table td { padding: 14px 18px; border-bottom: 1px solid rgba(226, 232, 240, 0.65); color: #334155; vertical-align: middle; transition: background 0.15s ease; }
 .hr-table tr:hover td { background: rgba(245, 243, 255, 0.65); }
 .hr-table tr:last-child td { border-bottom: none; }
