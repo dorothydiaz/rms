@@ -10,7 +10,9 @@
 <script>
     window.ReorderRulesConfig = Object.freeze({
         initialRules: @json($initialRules ?? []),
-        initialSimulation: @json($initialSimulation ?? ['summary' => [], 'items' => []]),
+        initialSimulation: @json($initialSimulation ?? []),
+        initialPriceLists: @json($initialPriceLists ?? []),
+        initialForecastRuns: @json($initialForecastRuns ?? []),
         branches: @json($branches ?? []),
         items: @json($items ?? []),
         vendors: @json($vendors ?? []),
@@ -23,6 +25,13 @@
             deleteRuleApi: @json(url('/inventory/api/reorder-rules')),
             simulateApi: @json(route('inventory.api.reorder-rules.simulate')),
             generateDraftsApi: @json(route('inventory.api.reorder-rules.generate-drafts')),
+            vplIndex: @json(route('inventory.api.vpl.index')),
+            vplSave: @json(route('inventory.api.vpl.save')),
+            vplDelete: @json(route('inventory.api.vpl.delete', ['id' => '__ID__'])),
+            mrpForecastRun: @json(route('inventory.api.mrp.forecast-run')),
+            mrpRunsIndex: @json(route('inventory.api.mrp.runs.index')),
+            mrpConvertPo: @json(route('inventory.api.mrp.convert-po')),
+            mrpApplySafetyStock: @json(route('inventory.api.mrp.apply-safety-stock')),
             purchaseOrdersPage: @json(route('purchase.purchase-orders')),
             internalTransfersPage: @json(route('inventory.internal-transfer')),
             itemMasterPage: @json(route('inventory.product-categories')),
@@ -33,6 +42,7 @@
 
 @push('scripts')
     @vite('resources/js/modules/reorder-rules.js')
+    @vite('resources/js/modules/reorder-rules-phase9.js')
 @endpush
 
 @section('content')
@@ -88,6 +98,16 @@
             <i class="ph ph-clock-counter-clockwise"></i>
             <span>Execution History &amp; Drafts</span>
             <span class="rfq-tab-count rr-tab-badge" id="tabBadgeHistory">0</span>
+        </button>
+        <button type="button" class="rfq-tab-btn rr-tab-btn" id="btnTabVpl" data-tab="vpl" onclick="switchRrTab('vpl')">
+            <i class="ph ph-tag" aria-hidden="true"></i>
+            <span>Multi-Vendor Price Lists</span>
+            <span class="rfq-tab-count rr-tab-badge" id="tabBadgeVpl">{{ count($initialPriceLists ?? []) }}</span>
+        </button>
+        <button type="button" class="rfq-tab-btn rr-tab-btn" id="btnTabMrp" data-tab="mrp" onclick="switchRrTab('mrp')">
+            <i class="ph ph-chart-bar" aria-hidden="true"></i>
+            <span>Demand Forecast &amp; MRP</span>
+            <span class="rfq-tab-count rr-tab-badge" id="tabBadgeMrp">{{ count($initialForecastRuns ?? []) }}</span>
         </button>
     </nav>
 
@@ -228,6 +248,10 @@
                     <i class="ph ph-arrows-clockwise"></i>
                     <span>Re-evaluate</span>
                 </button>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnDraftSelectedTriggered" onclick="openBatchDraftModal(getSelectedSimulatorRuleIds())" disabled>
+                    <i class="ph ph-check-square"></i>
+                    <span>Draft Selected (<span id="simSelectedCount">0</span>)</span>
+                </button>
                 <button type="button" class="hr-btn hr-btn-primary hr-btn-sm" onclick="openBatchDraftModal()">
                     <i class="ph ph-sparkle"></i>
                     <span>Draft All Triggered</span>
@@ -237,9 +261,12 @@
 
         <div class="inv-grid-card">
             <div class="inv-table-responsive">
-                <table class="rr-table">
+                <table class="rr-table" id="simulatorTable">
                     <thead>
                         <tr>
+                            <th style="width: 34px; text-align: center;">
+                                <input type="checkbox" id="simSelectAll" aria-label="Select all triggered items" onchange="toggleAllSimulatorSelections(this.checked)">
+                            </th>
                             <th>Health State</th>
                             <th>Branch</th>
                             <th>Product &amp; SKU</th>
@@ -308,6 +335,127 @@
             </div>
         </div>
     </div>
+
+    <!-- =================================================================== -->
+    <!-- TAB PANE 4: MULTI-VENDOR PRICE LISTS & TIERED PRICING (PHASE 9)     -->
+    <!-- =================================================================== -->
+    <section class="rr-tab-pane is-hidden" id="pane-vpl" aria-labelledby="btnTabVpl">
+        <div class="hr-card" style="padding:18px;margin-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;color:var(--text-primary,#0f172a);">Multi-Vendor Price Lists, Lead Times &amp; Tiered Pricing</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary,#64748b);">Rank primary &amp; secondary suppliers per SKU with MOQs, lead time variability, and volume discount breaks.</p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnOpenVplModal">
+                    <i class="ph ph-plus" aria-hidden="true"></i> Add Vendor Price List
+                </button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="rr-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>SKU / UoM</th>
+                            <th>Rank &amp; Vendor</th>
+                            <th class="num">Base Unit Price</th>
+                            <th>Volume Discount Tiers</th>
+                            <th class="num">MOQ</th>
+                            <th class="num">Lead Time</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="vplRegistryBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB PANE 5: DEMAND FORECASTING, SAFETY STOCK & BOM MRP (PHASE 9)    -->
+    <!-- =================================================================== -->
+    <section class="rr-tab-pane is-hidden" id="pane-mrp" aria-labelledby="btnTabMrp">
+        <div class="hr-card" style="padding:18px;margin-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;color:var(--text-primary,#0f172a);">Demand Forecasting, Statistical Safety Stock &amp; BOM MRP</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary,#64748b);">Forecast consumption velocity from ledger history, compute Z-score safety stock, and explode net BOM raw material POs.</p>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="hr-btn hr-btn-primary" id="btnRunMrpForecast">
+                        <i class="ph ph-lightning" aria-hidden="true"></i> Run Forecast &amp; MRP
+                    </button>
+                    <button type="button" class="hr-btn hr-btn-secondary" id="btnApplySafetyStock">
+                        <i class="ph ph-shield-check" aria-hidden="true"></i> Apply Safety Stock to Rules
+                    </button>
+                    <button type="button" class="hr-btn hr-btn-secondary" id="btnConvertMrpPo">
+                        <i class="ph ph-shopping-cart" aria-hidden="true"></i> Convert MRP to Draft PO
+                    </button>
+                </div>
+            </div>
+
+            <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
+                <div>
+                    <label for="mrpLookbackDays" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Lookback (Days)</label>
+                    <input type="number" min="14" max="365" id="mrpLookbackDays" class="hr-input" aria-label="Forecast Lookback Days" value="90" style="max-width:130px;">
+                </div>
+                <div>
+                    <label for="mrpHorizonDays" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Horizon (Days)</label>
+                    <input type="number" min="7" max="180" id="mrpHorizonDays" class="hr-input" aria-label="Forecast Horizon Days" value="30" style="max-width:130px;">
+                </div>
+                <div>
+                    <label for="mrpSeasonality" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Seasonality Multiplier</label>
+                    <input type="number" step="0.05" min="0.25" max="5.0" id="mrpSeasonality" class="hr-input" aria-label="Seasonality Multiplier" value="1.00" style="max-width:150px;">
+                </div>
+                <div>
+                    <label for="mrpZScore" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Service Level (Z)</label>
+                    <select id="mrpZScore" class="hr-input" aria-label="Service Level Z Score" style="max-width:170px;">
+                        <option value="1.28">90% (Z = 1.28)</option>
+                        <option value="1.65" selected>95% (Z = 1.65)</option>
+                        <option value="2.33">99% (Z = 2.33)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="mrpSummaryBanner" style="padding:10px 14px;border-radius:10px;border:1px solid var(--border-color,#e2e8f0);background:#faf5ff;margin-bottom:14px;font-size:0.84rem;">
+                Configure forecast window parameters and click Run Forecast &amp; MRP to compute statistical safety stock and exploded raw material requirements.
+            </div>
+
+            <h3 style="margin:0 0 8px;font-size:0.9rem;font-weight:700;">SKU Demand Forecast &amp; Safety Stock</h3>
+            <div style="overflow-x:auto;margin-bottom:16px;">
+                <table class="rr-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>SKU / Item</th>
+                            <th class="num">Daily Demand</th>
+                            <th class="num">Safety Stock</th>
+                            <th class="num">Computed ROP</th>
+                            <th class="num">ATP</th>
+                            <th class="num">Order Qty</th>
+                            <th>Best Ranked Vendor</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mrpForecastBody"></tbody>
+                </table>
+            </div>
+
+            <h3 style="margin:0 0 8px;font-size:0.9rem;font-weight:700;">Exploded BOM Raw Material MRP Requirements</h3>
+            <div style="overflow-x:auto;">
+                <table class="rr-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Raw Material SKU</th>
+                            <th>Parent Finished BOMs</th>
+                            <th class="num">Gross Need</th>
+                            <th class="num">Raw ATP</th>
+                            <th class="num">Order Qty (MOQ)</th>
+                            <th>Ranked Vendor</th>
+                            <th class="num">Est. PO Cost</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mrpRawMaterialsBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
 
     <!-- =================================================================== -->
     <!-- 5. CANONICAL HALF-SCREEN DRAWER: CREATE / EDIT REORDERING RULE      -->
@@ -692,7 +840,7 @@
 
     <!-- 6. BATCH DRAFT CONFIRMATION MODAL -->
     <div class="rr-modal-backdrop" id="batchModalBackdrop" onclick="handleBatchBackdropClick(event)">
-        <div class="rr-modal-card" style="width: 720px;">
+        <div class="rr-modal-card rr-batch-modal-card" style="width: 900px; max-width: 96vw;">
             <div class="rr-modal-header">
                 <div class="rr-modal-title">
                     <i class="ph ph-sparkle" style="color: var(--rr-brand);"></i>
@@ -706,15 +854,34 @@
                 <div id="batchModalSummaryText" style="font-size: 0.8rem; color: #475569; line-height: 1.5;">
                     Evaluating live par level deficits...
                 </div>
-                <div class="rr-table-container" style="max-height: 280px; overflow-y: auto; margin-top: 10px;">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;">
+                    <label for="batchCombineSinglePo" style="display:flex;align-items:center;gap:8px;font-size:0.8rem;font-weight:600;color:#0f172a;cursor:pointer;">
+                        <input type="checkbox" id="batchCombineSinglePo" onchange="updateBatchModalSelectionSummary()">
+                        <span>Combine all selected Purchase Order items into 1 single Draft PO</span>
+                    </label>
+                    <div id="batchCombineVendorWrap" class="is-hidden" style="display:flex;align-items:center;gap:8px;min-width:240px;">
+                        <label for="batchCombineVendorSelect" style="font-size:0.75rem;font-weight:600;color:#475569;white-space:nowrap;">Consolidated PO Vendor</label>
+                        <select id="batchCombineVendorSelect" class="rr-form-select" style="padding:5px 8px;font-size:0.78rem;" onchange="updateBatchModalSelectionSummary()">
+                            <option value="">Use first item's preferred vendor</option>
+                            @foreach($vendors as $v)
+                            <option value="{{ $v->id }}">{{ $v->legal_name }} ({{ $v->vendor_code }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+                <div class="rr-table-container" style="max-height: 300px; overflow-y: auto; margin-top: 10px;">
                     <table class="rr-table">
                         <thead>
                             <tr>
+                                <th style="width: 36px; text-align: center;">
+                                    <input type="checkbox" id="batchSelectAll" aria-label="Select all triggered items" onchange="toggleAllBatchDraftSelections(this.checked)">
+                                </th>
                                 <th>Item &amp; SKU</th>
                                 <th>Branch</th>
                                 <th class="num">Net Avail</th>
                                 <th class="num">Min</th>
-                                <th class="num">Order Qty</th>
+                                <th class="num" style="width: 112px;">Order Qty</th>
+                                <th style="width: 148px;">UOM</th>
                                 <th>Route</th>
                                 <th>Target Partner / Source</th>
                             </tr>
@@ -731,6 +898,66 @@
                     <i class="ph ph-paper-plane-tilt"></i>
                     <span>Confirm &amp; Create Drafts</span>
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 9 Modal: Add / Update Vendor Price List -->
+    <div id="vplModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="vplModalTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="hr-card" style="width:100%;max-width:540px;padding:20px;max-height:90vh;overflow-y:auto;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+                <h3 id="vplModalTitle" style="margin:0;font-size:1rem;font-weight:700;">Configure Multi-Vendor Price List</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseVplModal" aria-label="Close vendor price list modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div style="display:grid;gap:12px;">
+                <div>
+                    <label for="vplItemId" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Inventory Item</label>
+                    <select id="vplItemId" class="hr-input" aria-label="Vendor Price List Item"></select>
+                </div>
+                <div>
+                    <label for="vplVendorId" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Supplier</label>
+                    <select id="vplVendorId" class="hr-input" aria-label="Vendor Price List Supplier"></select>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="vplRankInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Vendor Rank Priority</label>
+                        <input type="number" min="1" max="20" id="vplRankInput" class="hr-input" aria-label="Vendor Rank Priority" value="1">
+                    </div>
+                    <div>
+                        <label for="vplUnitPriceInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Base Unit Price</label>
+                        <input type="number" step="0.01" min="0.01" id="vplUnitPriceInput" class="hr-input" aria-label="Base Unit Price" placeholder="0.00">
+                    </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="vplMoqInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">MOQ</label>
+                        <input type="number" step="1" min="1" id="vplMoqInput" class="hr-input" aria-label="Minimum Order Quantity" value="1">
+                    </div>
+                    <div>
+                        <label for="vplLeadDaysInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Lead Time (Days)</label>
+                        <input type="number" min="1" max="365" id="vplLeadDaysInput" class="hr-input" aria-label="Supplier Lead Time Days" value="3">
+                    </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="vplLeadStdInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Lead Time Std Dev (Days)</label>
+                        <input type="number" step="0.1" min="0" id="vplLeadStdInput" class="hr-input" aria-label="Lead Time Std Dev Days" value="0.5">
+                    </div>
+                    <div>
+                        <label for="vplTierMinQty" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Volume Tier Min Qty</label>
+                        <input type="number" step="1" min="0" id="vplTierMinQty" class="hr-input" aria-label="Volume Tier Minimum Qty" placeholder="e.g. 50">
+                    </div>
+                </div>
+                <div>
+                    <label for="vplTierPrice" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Volume Tier Discount Unit Price</label>
+                    <input type="number" step="0.01" min="0" id="vplTierPrice" class="hr-input" aria-label="Volume Tier Discount Unit Price" placeholder="Optional discounted unit price">
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelVplModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmSaveVpl">Save Price List</button>
             </div>
         </div>
     </div>

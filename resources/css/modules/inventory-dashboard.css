@@ -1,0 +1,125 @@
+.inv-dash-workspace {
+    display: grid;
+    gap: 16px;
+    padding-bottom: 28px;
+}
+
+.inv-dash-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.inv-dash-kpi-card {
+    background: #ffffff;
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: grid;
+    gap: 6px;
+}
+
+.inv-dash-kpi-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-secondary, #64748b);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.inv-dash-kpi-val {
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: var(--text-primary, #0f172a);
+    font-variant-numeric: tabular-nums;
+}
+
+.inv-dash-kpi-sub {
+    font-size: 0.78rem;
+    color: var(--text-secondary, #64748b);
+    font-variant-numeric: tabular-nums;
+}
+
+.inv-dash-board-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 14px;
+}
+
+.inv-dash-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+    margin-bottom: 14px;
+}
+
+.inv-dash-filter-field {
+    display: grid;
+    gap: 4px;
+    min-width: 170px;
+}
+
+.inv-dash-filter-field label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-secondary, #475569);
+}
+
+.inv-dash-buckets {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.inv-dash-bucket-chip {
+    background: #ffffff;
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: grid;
+    gap: 3px;
+}
+
+.inv-dash-recon-banner {
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    border: 1px solid var(--border-color, #e2e8f0);
+    background: #faf5ff;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.inv-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.is-hidden {
+    display: none !important;
+}
+
+@media (max-width: 1100px) {
+    .inv-dash-kpis,
+    .inv-dash-buckets {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .inv-dash-board-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .inv-dash-kpis,
+    .inv-dash-buckets {
+        grid-template-columns: 1fr;
+    }
+}
+

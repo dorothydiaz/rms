@@ -1,0 +1,107 @@
+.wms-shell {
+    max-width: 960px;
+    margin: 0 auto;
+    display: grid;
+    gap: 14px;
+    padding-bottom: 32px;
+}
+
+.wms-header-card {
+    background: #ffffff;
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.wms-mode-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.wms-mode-btn {
+    min-height: 52px;
+    border-radius: 12px;
+    border: 2px solid var(--border-color, #cbd5e1);
+    background: #ffffff;
+    color: var(--text-primary, #0f172a);
+    font-weight: 700;
+    font-size: 0.9rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.wms-mode-btn.active {
+    border-color: var(--brand-primary, #9333ea);
+    background: #faf5ff;
+    color: var(--brand-primary, #7e22ce);
+}
+
+.wms-scan-card {
+    background: #ffffff;
+    border: 2px solid var(--brand-primary, #9333ea);
+    border-radius: 14px;
+    padding: 18px;
+    display: grid;
+    gap: 14px;
+}
+
+.wms-scan-input {
+    width: 100%;
+    min-height: 52px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 2px solid #94a3b8;
+    background: #f8fafc;
+    color: #0f172a;
+}
+
+.wms-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.wms-touch-input {
+    min-height: 48px;
+    font-size: 1rem;
+}
+
+.wms-touch-cta {
+    min-height: 54px;
+    font-size: 1.02rem;
+    font-weight: 800;
+}
+
+.wms-zpl-preview {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 12px;
+    border-radius: 10px;
+    font-family: monospace;
+    font-size: 0.8rem;
+    white-space: pre-wrap;
+    overflow-x: auto;
+}
+
+.is-hidden {
+    display: none !important;
+}
+
+@media (max-width: 768px) {
+    .wms-mode-grid,
+    .wms-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+

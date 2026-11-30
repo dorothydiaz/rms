@@ -19,12 +19,30 @@
         initialProducts: @json($initialProducts ?? []),
         branches: @json($branches ?? []),
         activeBranchId: @json($activeBranchId ?? null),
+        initialPolicies: @json($initialPolicies ?? []),
+        initialEffectivePolicy: @json($initialEffectivePolicy ?? []),
+        initialFiscalPeriods: @json($initialFiscalPeriods ?? []),
+        initialReversals: @json($initialReversals ?? []),
+        initialAclScopes: @json($initialAclScopes ?? []),
+        initialUsers: @json($initialUsers ?? []),
+        initialLabelTemplates: @json($initialLabelTemplates ?? []),
+        initialCostLayerSummary: @json($initialCostLayerSummary ?? []),
         csrfToken: @json(csrf_token()),
         routes: {
             warehousesPage: @json(route('inventory.warehouses')),
+            mobileWmsPage: @json(route('inventory.mobile-wms')),
             movementFlowsApi: @json(route('inventory.api.movement-flows')),
             saveRoute: @json(route('inventory.api.movement-flows.save')),
             deleteRoute: @json(route('inventory.api.movement-flows.delete', ['id' => '__ID__'])),
+            policiesIndex: @json(route('inventory.api.policies.index')),
+            policiesSave: @json(route('inventory.api.policies.save')),
+            policiesDelete: @json(route('inventory.api.policies.delete', ['id' => '__ID__'])),
+            policiesReverse: @json(route('inventory.api.policies.reverse-document')),
+            aclScopesIndex: @json(route('inventory.api.governance.scopes.index')),
+            aclScopesSave: @json(route('inventory.api.governance.scopes.save')),
+            aclScopesDelete: @json(route('inventory.api.governance.scopes.delete', ['id' => '__ID__'])),
+            zplTemplatesIndex: @json(route('inventory.api.zpl.templates.index')),
+            zplRender: @json(route('inventory.api.zpl.render')),
         }
     });
 </script>
@@ -32,6 +50,7 @@
 
 @push('scripts')
     @vite('resources/js/modules/movement-supply-flows.js')
+    @vite('resources/js/modules/movement-supply-flows-phase10.js')
 @endpush
 
 @section('content')
@@ -53,7 +72,7 @@
                         <i class="ph ph-arrows-split"></i>
                         <span>Movement Types &amp; Supply Routes</span>
                     </h1>
-                    <p class="hr-parent-subtitle">Standard warehouse operation templates with configurable multi-step routing paths, category rules, and scanner validations</p>
+                    <p class="hr-parent-subtitle">Standard warehouse operation templates, supply routing rules, inventory costing &amp; negative stock policies, and period locks</p>
                 </div>
                 <div class="hr-page-actions">
                     <a href="{{ route('inventory.warehouses') }}" class="hr-btn hr-btn-secondary">
@@ -68,6 +87,23 @@
             </div>
         </div>
 
+        <!-- Canonical Sub-Module Tabs -->
+        <nav class="rfq-nav-tabs-bar" aria-label="Configuration Sections">
+            <button type="button" class="rfq-tab-btn active" id="btnMsfTopTabRoutes" onclick="switchMsfTopTab('routes')">
+                <i class="ph ph-git-branch" aria-hidden="true"></i>
+                <span>Movement Types &amp; Supply Routes</span>
+            </button>
+            <button type="button" class="rfq-tab-btn" id="btnMsfTopTabPolicies" onclick="switchMsfTopTab('policies')">
+                <i class="ph ph-shield-check" aria-hidden="true"></i>
+                <span>Inventory Policies, Costing &amp; Period Lock</span>
+            </button>
+            <button type="button" class="rfq-tab-btn" id="btnMsfTopTabGovernance" onclick="switchMsfTopTab('governance')">
+                <i class="ph ph-user-check" aria-hidden="true"></i>
+                <span>Governance (SoD &amp; ACL) &amp; ZPL Labels</span>
+            </button>
+        </nav>
+
+        <div id="msfTopPaneRoutes">
         <!-- 2. Clean 3-Card KPI Summary Bar -->
         <div class="msf-kpi-grid">
             <div class="msf-kpi-card" onclick="filterByKind('ALL')">
@@ -156,7 +192,302 @@
         <div class="msf-cards-container" id="msfCardsContainer">
             <!-- Rendered dynamically by renderMovementTypeCards() -->
         </div>
+        </div> <!-- /#msfTopPaneRoutes -->
 
+        <!-- =================================================================== -->
+        <!-- INVENTORY POLICIES, COST LAYERS, PERIOD LOCK & REVERSALS TAB        -->
+        <!-- =================================================================== -->
+        <div id="msfTopPanePolicies" style="display: none;">
+            <div class="msf-policy-kpi-grid">
+                <div class="msf-kpi-card">
+                    <div class="msf-kpi-head">
+                        <span class="msf-kpi-label">Active Valuation Engine</span>
+                        <span class="msf-kpi-icon purple"><i class="ph ph-layers" aria-hidden="true"></i></span>
+                    </div>
+                    <div class="msf-kpi-val" id="polKpiValuation">WEIGHTED_AVERAGE</div>
+                    <div class="msf-kpi-sub" id="polKpiCostLayers">0 active cost layers</div>
+                </div>
+                <div class="msf-kpi-card">
+                    <div class="msf-kpi-head">
+                        <span class="msf-kpi-label">Negative Stock Policy</span>
+                        <span class="msf-kpi-icon blue"><i class="ph ph-shield-warning" aria-hidden="true"></i></span>
+                    </div>
+                    <div class="msf-kpi-val" id="polKpiNegative">STRICT BLOCK</div>
+                    <div class="msf-kpi-sub" id="polKpiDeficits">0 open deficit layers</div>
+                </div>
+                <div class="msf-kpi-card">
+                    <div class="msf-kpi-head">
+                        <span class="msf-kpi-label">Perpetual GL &amp; Period Lock</span>
+                        <span class="msf-kpi-icon emerald"><i class="ph ph-lock-key" aria-hidden="true"></i></span>
+                    </div>
+                    <div class="msf-kpi-val" id="polKpiGlMode">AUTO_POST</div>
+                    <div class="msf-kpi-sub" id="polKpiPeriodCount">Fiscal period lock active</div>
+                </div>
+            </div>
+
+            <!-- Global Policy Form Card (<= 6 visible controls) -->
+            <div class="msf-bento-card" style="margin-top: 14px;">
+                <div class="msf-bento-head">
+                    <span class="msf-bento-title">
+                        <i class="ph ph-gear-fine" aria-hidden="true"></i>
+                        <span>Global Inventory Engine Policy</span>
+                    </span>
+                    <button type="button" class="msf-btn msf-btn-primary msf-btn-sm" onclick="saveGlobalInventoryPolicy()">
+                        <i class="ph ph-floppy-disk" aria-hidden="true"></i>
+                        <span>Save Global Policy</span>
+                    </button>
+                </div>
+                <div class="msf-bento-body">
+                    <div class="msf-policy-form-grid">
+                        <div class="msf-form-group">
+                            <label class="msf-label" for="polDefaultValuation">Default Costing Method</label>
+                            <select id="polDefaultValuation" class="msf-select">
+                                <option value="WEIGHTED_AVERAGE">Weighted Average Cost</option>
+                                <option value="FIFO">FIFO (First-In, First-Out Layers)</option>
+                                <option value="STANDARD_COST">Standard Cost</option>
+                            </select>
+                        </div>
+                        <div class="msf-form-group">
+                            <label class="msf-label" for="polGlMode">Perpetual GL Journal Mode</label>
+                            <select id="polGlMode" class="msf-select">
+                                <option value="AUTO_POST">AUTO_POST (Post Immediately to GL)</option>
+                                <option value="DRAFT">DRAFT (Queue for Accounting Review)</option>
+                                <option value="DISABLED">DISABLED (Sub-ledger Only)</option>
+                            </select>
+                        </div>
+                        <div class="msf-form-group">
+                            <label class="msf-label" for="polAllowNegative">Global Negative Stock Rule</label>
+                            <select id="polAllowNegative" class="msf-select">
+                                <option value="0">Strictly Block Zero / Negative Stock</option>
+                                <option value="1">Allow Negative Stock (Non-Lot Items Only)</option>
+                            </select>
+                        </div>
+                        <div class="msf-form-group">
+                            <label class="msf-label" for="polBlockLotSerial">Lot &amp; Serial Negative Guard</label>
+                            <select id="polBlockLotSerial" class="msf-select">
+                                <option value="1">Always Block Negative on Lot/Serial SKUs</option>
+                                <option value="0">Follow Warehouse / Global Rule</option>
+                            </select>
+                        </div>
+                        <div class="msf-form-group">
+                            <label class="msf-label" for="polFallbackCost">Negative Stock Fallback Cost</label>
+                            <select id="polFallbackCost" class="msf-select">
+                                <option value="WEIGHTED_AVG">Current Weighted Average Cost</option>
+                                <option value="LAST_PURCHASE">Last Purchase Receipt Cost</option>
+                            </select>
+                        </div>
+                        <div class="msf-form-group">
+                            <label class="msf-label" for="polAdjThreshold">Adjustment Approval Threshold (&#8369;)</label>
+                            <input type="number" id="polAdjThreshold" class="msf-input" style="font-variant-numeric: tabular-nums;" min="0" step="100" value="5000">
+                        </div>
+                    </div>
+                    <div style="margin-top: 10px; display: flex; align-items: center; gap: 8px;">
+                        <input type="checkbox" id="polEnforcePeriodLock" checked style="width: 16px; height: 16px;">
+                        <label for="polEnforcePeriodLock" style="font-size: 12.5px; font-weight: 600; color: #334155; cursor: pointer;">
+                            Enforce Accounting Period Lock (block warehouse postings inside LOCKED or CLOSED fiscal periods)
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Scoped Overrides Card -->
+            <div class="msf-bento-card" style="margin-top: 14px;">
+                <div class="msf-bento-head">
+                    <span class="msf-bento-title">
+                        <i class="ph ph-sliders" aria-hidden="true"></i>
+                        <span>Warehouse, Bin &amp; Category Policy Overrides</span>
+                    </span>
+                    <button type="button" class="msf-btn msf-btn-outline msf-btn-sm" onclick="openPolicyOverrideModal()">
+                        <i class="ph ph-plus" aria-hidden="true"></i>
+                        <span>Add Scoped Override</span>
+                    </button>
+                </div>
+                <div class="msf-bento-body" style="padding: 0; overflow-x: auto;">
+                    <table class="msf-policy-table">
+                        <thead>
+                            <tr>
+                                <th>Precedence Scope</th>
+                                <th>Target</th>
+                                <th>Negative Stock</th>
+                                <th>Fallback Cost</th>
+                                <th>Valuation</th>
+                                <th style="text-align: right;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="msfPolicyOverridesTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Fiscal Periods & Reversals Grid -->
+            <div class="msf-policy-grid-2" style="margin-top: 14px;">
+                <div class="msf-bento-card">
+                    <div class="msf-bento-head">
+                        <span class="msf-bento-title"><i class="ph ph-calendar-check" aria-hidden="true"></i><span>Accounting Fiscal Periods</span></span>
+                    </div>
+                    <div class="msf-bento-body" style="padding: 0; overflow-x: auto;">
+                        <table class="msf-policy-table">
+                            <thead>
+                                <tr>
+                                    <th>Period</th>
+                                    <th>Date Range</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="msfFiscalPeriodsTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="msf-bento-card">
+                    <div class="msf-bento-head">
+                        <span class="msf-bento-title"><i class="ph ph-arrow-u-up-left" aria-hidden="true"></i><span>Document Reversals (REV-*)</span></span>
+                    </div>
+                    <div class="msf-bento-body" style="padding: 0; overflow-x: auto;">
+                        <table class="msf-policy-table">
+                            <thead>
+                                <tr>
+                                    <th>Reversal #</th>
+                                    <th>Original Doc</th>
+                                    <th>Value</th>
+                                    <th>Reason</th>
+                                </tr>
+                            </thead>
+                            <tbody id="msfReversalsTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div> <!-- /#msfTopPanePolicies -->
+
+        <!-- PHASE 10 PANE: GOVERNANCE (SoD, BRANCH/WAREHOUSE ACL) & ZPL LABEL TEMPLATES -->
+        <div id="msfTopPaneGovernance" class="is-hidden">
+            <div class="hr-card" style="padding:18px;margin-top:14px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+                    <div>
+                        <h2 style="margin:0;font-size:1rem;font-weight:700;">Segregation of Duties (SoD) &amp; Branch Access Control</h2>
+                        <p style="margin:2px 0 0;font-size:0.8rem;color:#64748b;">Block creators from self-approving/self-posting Adjustments or Branch Transfers, and enforce branch-scoped ACL permissions.</p>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="hr-btn hr-btn-secondary" onclick="window.location.href='{{ route('inventory.mobile-wms') }}'">
+                            <i class="ph ph-device-mobile-camera" aria-hidden="true"></i> Open Mobile WMS Terminal
+                        </button>
+                        <button type="button" class="hr-btn hr-btn-primary" id="btnSaveGovToggles">Save Governance Flags</button>
+                    </div>
+                </div>
+
+                <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:16px;">
+                    <label for="govToggleSod" style="display:flex;align-items:center;gap:8px;font-size:0.85rem;font-weight:600;">
+                        <input type="checkbox" id="govToggleSod" aria-label="Enforce Segregation of Duties">
+                        <span>Enforce Segregation of Duties (Creator ≠ Approver)</span>
+                    </label>
+                    <label for="govToggleAcl" style="display:flex;align-items:center;gap:8px;font-size:0.85rem;font-weight:600;">
+                        <input type="checkbox" id="govToggleAcl" aria-label="Enforce Branch and Warehouse ACL">
+                        <span>Enforce Branch &amp; Warehouse ACL Restrictions</span>
+                    </label>
+                </div>
+
+                <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px;padding-top:12px;border-top:1px solid #e2e8f0;">
+                    <div style="min-width:190px;">
+                        <label for="aclUserId" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">User Account</label>
+                        <select id="aclUserId" class="hr-input" aria-label="ACL User Account"></select>
+                    </div>
+                    <div style="min-width:190px;">
+                        <label for="aclBranchId" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Branch Scope</label>
+                        <select id="aclBranchId" class="hr-input" aria-label="ACL Branch Scope"></select>
+                    </div>
+                    <label for="aclCanTransact" style="display:flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:600;padding-bottom:8px;">
+                        <input type="checkbox" id="aclCanTransact" aria-label="Allow Transact" checked> Transact
+                    </label>
+                    <label for="aclCanApprove" style="display:flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:600;padding-bottom:8px;">
+                        <input type="checkbox" id="aclCanApprove" aria-label="Allow Approve"> Approve
+                    </label>
+                    <label for="aclCanAdjust" style="display:flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:600;padding-bottom:8px;">
+                        <input type="checkbox" id="aclCanAdjust" aria-label="Allow Post Adjustment"> Post Adj
+                    </label>
+                    <button type="button" class="hr-btn hr-btn-primary" id="btnSaveAclScope">Grant Access Scope</button>
+                </div>
+
+                <div style="overflow-x:auto;margin-bottom:18px;">
+                    <table class="po-table" style="width:100%;">
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th>Branch Scope</th>
+                                <th>View / Transact</th>
+                                <th>Can Approve</th>
+                                <th>Post Adjustment</th>
+                                <th style="text-align:right;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="aclScopesBody"></tbody>
+                    </table>
+                </div>
+
+                <h3 style="margin:0 0 8px;font-size:0.95rem;font-weight:700;">Zebra ZPL II Sticker Templates (Item, Lot &amp; Bin)</h3>
+                <div style="overflow-x:auto;">
+                    <table class="po-table" style="width:100%;">
+                        <thead>
+                            <tr>
+                                <th>Code</th>
+                                <th>Template Name</th>
+                                <th>Type</th>
+                                <th>Dimensions</th>
+                                <th style="text-align:right;">Preview</th>
+                            </tr>
+                        </thead>
+                        <tbody id="zplTemplatesBody"></tbody>
+                    </table>
+                </div>
+                <pre id="govZplPreviewBox" class="is-hidden" style="margin-top:12px;background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;font-size:0.78rem;overflow-x:auto;"></pre>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Compact Scoped Policy Override Modal (<= 5 Inputs) -->
+    <div id="msfPolicyOverrideModal" class="msf-modal-backdrop" hidden>
+        <div class="msf-modal-box">
+            <div class="msf-modal-head">
+                <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;">Add Scoped Policy Override</h3>
+                <button type="button" class="msf-drawer-close" onclick="closePolicyOverrideModal()" aria-label="Close modal">
+                    <i class="ph ph-x"></i>
+                </button>
+            </div>
+            <form onsubmit="submitScopedPolicyOverride(event)" class="msf-bento-body" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="msf-form-group">
+                    <label class="msf-label" for="ovrScopeType">Scope Level</label>
+                    <select id="ovrScopeType" class="msf-select" onchange="refreshOverrideScopeTargets()">
+                        <option value="CATEGORY">Item Category</option>
+                        <option value="WAREHOUSE">Warehouse</option>
+                        <option value="BIN">Specific Bin / Location</option>
+                    </select>
+                </div>
+                <div class="msf-form-group">
+                    <label class="msf-label" for="ovrScopeTarget">Target Record</label>
+                    <select id="ovrScopeTarget" class="msf-select" required></select>
+                </div>
+                <div class="msf-form-group">
+                    <label class="msf-label" for="ovrAllowNegative">Negative Stock Policy</label>
+                    <select id="ovrAllowNegative" class="msf-select">
+                        <option value="0">Block Negative Stock</option>
+                        <option value="1">Allow Negative Stock (Non-Lot)</option>
+                    </select>
+                </div>
+                <div class="msf-form-group">
+                    <label class="msf-label" for="ovrValuation">Valuation Method</label>
+                    <select id="ovrValuation" class="msf-select">
+                        <option value="WEIGHTED_AVERAGE">Weighted Average</option>
+                        <option value="FIFO">FIFO</option>
+                        <option value="STANDARD_COST">Standard Cost</option>
+                    </select>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+                    <button type="button" class="msf-btn msf-btn-outline msf-btn-sm" onclick="closePolicyOverrideModal()">Cancel</button>
+                    <button type="submit" class="msf-btn msf-btn-primary msf-btn-sm">Save Override</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- =================================================================== -->

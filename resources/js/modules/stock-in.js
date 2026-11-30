@@ -36,6 +36,8 @@ window.StockInStore = {
     queueWarehouseFilter: 'ALL',
     queueStatusFilter: 'ALL',
     queueSearchQuery: '',
+    queueSortCol: null,
+    queueSortDir: null, // 'asc' | 'desc' | null
 
     // Active Intake Sheet State (Mode B)
     intakeHeader: {
@@ -452,6 +454,7 @@ window.switchGrnMode = function(mode) {
         if (btnBuilder) btnBuilder.classList.add('active');
         if (panelQueue) panelQueue.style.display = 'none';
         if (panelBuilder) panelBuilder.style.display = 'flex';
+        syncGrnStepActionButtons();
         renderIntakeTable();
         updateFulfillmentProgress();
         updateLiveMockup();
@@ -503,10 +506,11 @@ function populatePoSelectDropdown() {
     const poSelect = document.getElementById('intakePoSelect');
     if (!poSelect) return;
 
+    const blocked = new Set(['DRAFT', 'DRAFT PO', 'PENDING APPROVAL', 'PENDING_APPROVAL', 'APPROVAL', 'CANCELLED', 'REFUSED', 'ARCHIVED']);
     let opts = '<option value="">-- Direct Inbound (Bypass PO) --</option>';
     orders.forEach(po => {
-        const status = po.status || 'Issued';
-        if (status !== 'Cancelled' && status !== 'Archived') {
+        const status = po.status || 'Approved / Issued';
+        if (!blocked.has(status.trim().toUpperCase())) {
             opts += `<option value="${escapeHtml(po.po_number)}">${escapeHtml(po.po_number)} — ${escapeHtml(po.vendor_name || 'Vendor')} (${escapeHtml(status)})</option>`;
         }
     });
@@ -520,9 +524,9 @@ function renderKpis() {
     const receipts = window.StockInStore.goodsReceipts;
     const warehouses = window.StockInStore.warehouses;
 
-    // Pending Orders count (Issued / Approved / Ready to receive / Draft POs + Partially Received)
-    const pendingOrders = orders.filter(po => 
-        ['Issued', 'Approved', 'Approved / Issued', 'Partially Received', 'Ready to Receive', 'Draft', 'Draft PO', 'Pending Approval'].includes(po.status)
+    // Pending Orders count (Approved / Issued / Sent / Ready to receive + Partially Received ONLY; excludes Drafts)
+    const pendingOrders = orders.filter(po =>
+        ['Issued', 'Approved', 'Approved / Issued', 'Sent', 'Partially Received', 'Ready to Receive'].includes(po.status)
     );
     const kpiPending = document.getElementById('grnKpiPendingOrders');
     if (kpiPending) kpiPending.textContent = `${pendingOrders.length} Ready`;
@@ -570,6 +574,9 @@ window.renderQueueTableHeader = function() {
         .map(id => QUEUE_DIRECTORY_COLUMNS.find(c => c.id === id))
         .filter(Boolean);
 
+    const activeSortCol = window.StockInStore.queueSortCol;
+    const activeSortDir = window.StockInStore.queueSortDir;
+
     let colHtml = '';
     let thHtml = '';
     visibleCols.forEach(col => {
@@ -593,14 +600,37 @@ window.renderQueueTableHeader = function() {
                 </th>
             `;
         } else {
+            const isSorted = activeSortCol === col.id && activeSortDir;
+            const ariaSort = isSorted ? (activeSortDir === 'asc' ? 'ascending' : 'descending') : 'none';
+            const sortIconCls = isSorted
+                ? (activeSortDir === 'asc' ? 'ph-caret-up' : 'ph-caret-down')
+                : 'ph-arrows-down-up';
+            const hasColFilter = col.id === 'delivery_facility' || col.id === 'status';
+            const isColFiltered = (col.id === 'delivery_facility' && window.StockInStore.queueWarehouseFilter !== 'ALL')
+                || (col.id === 'status' && window.StockInStore.queueStatusFilter !== 'ALL');
+
             thHtml += `
-                <th class="rfq-th-stacked ${alignClass}" data-col-id="${col.id}"
+                <th class="rfq-th-stacked ${alignClass}" data-col-id="${col.id}" aria-sort="${ariaSort}"
                     style="width: ${w}; text-align: ${isRight ? 'right' : 'left'}; position: relative; user-select: none;">
-                    <div style="display: flex; align-items: center; justify-content: ${isRight ? 'flex-end' : 'space-between'}; gap: 6px; min-width: 0; width: 100%;">
-                        <div class="rfq-th-content" style="align-items: ${isRight ? 'flex-end' : 'flex-start'}; text-align: ${isRight ? 'right' : 'left'};">
-                            <div class="rfq-th-title">${escapeHtml(col.label)}</div>
-                            ${col.subLabel ? `<div class="rfq-th-sub">${escapeHtml(col.subLabel)}</div>` : ''}
-                        </div>
+                    <div class="grn-queue-th-inner ${isRight ? 'is-right' : ''}">
+                        <button type="button" class="grn-queue-sort-btn ${isSorted ? 'is-sorted' : ''}" onclick="toggleQueueSort('${col.id}')" title="Sort by ${escapeHtml(col.label)}">
+                            <span class="rfq-th-content" style="align-items: ${isRight ? 'flex-end' : 'flex-start'}; text-align: ${isRight ? 'right' : 'left'};">
+                                <span class="rfq-th-title">${escapeHtml(col.label)}</span>
+                                ${col.subLabel ? `<span class="rfq-th-sub">${escapeHtml(col.subLabel)}</span>` : ''}
+                            </span>
+                            <i class="ph ${sortIconCls} grn-th-sort-arrow" aria-hidden="true"></i>
+                        </button>
+                        ${hasColFilter ? `
+                            <button type="button"
+                                    class="grn-th-filter-btn ${isColFiltered ? 'is-filtered' : ''}"
+                                    data-queue-col-filter="${col.id}"
+                                    onclick="toggleQueueColumnFilterPopover('${col.id}', this, event)"
+                                    title="Filter by ${escapeHtml(col.label)}"
+                                    aria-label="Filter by ${escapeHtml(col.label)}"
+                                    aria-haspopup="dialog">
+                                <i class="ph ph-funnel" aria-hidden="true"></i>
+                            </button>
+                        ` : ''}
                     </div>
                     <div class="rfq-col-resizer" onmousedown="initGrnQueueColResize(event, '${col.id}')" title="Drag to resize column"></div>
                 </th>
@@ -786,29 +816,262 @@ window.onQueueSearchInput = function(query) {
 };
 
 window.onQueueWarehouseFilterChange = function(wh) {
-    window.StockInStore.queueWarehouseFilter = wh;
+    window.StockInStore.queueWarehouseFilter = wh || 'ALL';
+    closeQueueColumnFilterPopover();
+    renderQueueTableHeader();
     renderOrdersQueue();
 };
 
 window.onQueueStatusFilterChange = function(st) {
-    window.StockInStore.queueStatusFilter = st;
+    window.StockInStore.queueStatusFilter = st || 'ALL';
+    closeQueueColumnFilterPopover();
+    renderQueueTableHeader();
     renderOrdersQueue();
 };
 
 window.filterQueueByStatus = function(st) {
-    window.StockInStore.queueStatusFilter = st;
-    const sel = document.getElementById('queueStatusFilter');
-    if (sel) sel.value = st;
+    window.StockInStore.queueStatusFilter = st || 'ALL';
+    closeQueueColumnFilterPopover();
+    document.querySelectorAll('[data-queue-status-pill]').forEach(btn => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-queue-status-pill') === window.StockInStore.queueStatusFilter);
+    });
+    renderQueueTableHeader();
     renderOrdersQueue();
 };
+
+window.toggleQueueSort = function(colId, forcedDir = null) {
+    if (!colId || colId === 'actions') return;
+    if (forcedDir === 'asc' || forcedDir === 'desc') {
+        window.StockInStore.queueSortCol = colId;
+        window.StockInStore.queueSortDir = forcedDir;
+    } else if (window.StockInStore.queueSortCol === colId) {
+        window.StockInStore.queueSortDir = window.StockInStore.queueSortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+        window.StockInStore.queueSortCol = colId;
+        window.StockInStore.queueSortDir = 'asc';
+    }
+    closeQueueColumnFilterPopover();
+    renderQueueTableHeader();
+    renderOrdersQueue();
+};
+
+window.closeQueueColumnFilterPopover = function() {
+    const pop = document.getElementById('queueColFilterPopover');
+    if (pop) pop.classList.add('is-hidden');
+};
+
+window.toggleQueueColumnFilterPopover = function(colId, triggerEl, event) {
+    if (event) event.stopPropagation();
+    const pop = document.getElementById('queueColFilterPopover');
+    if (!pop || !triggerEl) return;
+
+    const alreadyOpenSame = !pop.classList.contains('is-hidden') && pop.dataset.colId === colId;
+    if (alreadyOpenSame) {
+        closeQueueColumnFilterPopover();
+        return;
+    }
+
+    const qDd = document.getElementById('queueTableSettingsDropdown');
+    if (qDd) qDd.style.display = 'none';
+
+    pop.dataset.colId = colId;
+    const curSortCol = window.StockInStore.queueSortCol;
+    const curSortDir = window.StockInStore.queueSortDir;
+    const safeCol = escapeHtml(colId);
+
+    let optionsHtml = '';
+    if (colId === 'delivery_facility') {
+        const curWh = window.StockInStore.queueWarehouseFilter || 'ALL';
+        const warehouses = Array.isArray(window.StockInStore.warehouses) ? window.StockInStore.warehouses : [];
+        optionsHtml = `
+            <button type="button" class="grn-col-filter-opt ${curWh === 'ALL' ? 'is-selected' : ''}" onclick="onQueueWarehouseFilterChange('ALL')">
+                <span>All Receiving Hubs</span>
+                ${curWh === 'ALL' ? '<i class="ph ph-check" aria-hidden="true"></i>' : ''}
+            </button>
+            ${warehouses.map(w => {
+                const isSel = String(curWh) === String(w.id);
+                const arg = escapeHtml(String(w.id)).replace(/&#39;/g, "\\'");
+                return `
+                    <button type="button" class="grn-col-filter-opt ${isSel ? 'is-selected' : ''}" onclick="onQueueWarehouseFilterChange('${arg}')">
+                        <span>${escapeHtml(w.code)} — ${escapeHtml(w.name)}</span>
+                        ${isSel ? '<i class="ph ph-check" aria-hidden="true"></i>' : ''}
+                    </button>
+                `;
+            }).join('')}
+        `;
+    } else if (colId === 'status') {
+        const curSt = window.StockInStore.queueStatusFilter || 'ALL';
+        const statusChoices = [
+            ['ALL', 'All Inbound Statuses'],
+            ['READY', 'To Receive (Ready)'],
+            ['PARTIAL', 'Partially Received (Backlog)'],
+            ['FULFILLED', 'Completed / Fully Received'],
+        ];
+        optionsHtml = statusChoices.map(([val, label]) => {
+            const isSel = curSt === val;
+            return `
+                <button type="button" class="grn-col-filter-opt ${isSel ? 'is-selected' : ''}" onclick="filterQueueByStatus('${val}')">
+                    <span>${escapeHtml(label)}</span>
+                    ${isSel ? '<i class="ph ph-check" aria-hidden="true"></i>' : ''}
+                </button>
+            `;
+        }).join('');
+    }
+
+    const title = colId === 'delivery_facility' ? 'Receiving Hub Filter' : 'Inbound Status Filter';
+    pop.innerHTML = `
+        <div class="grn-col-filter-head">
+            <span>${escapeHtml(title)}</span>
+            <button type="button" class="rfq-settings-link-btn" onclick="closeQueueColumnFilterPopover()">Close</button>
+        </div>
+        <div class="grn-col-filter-sort-row">
+            <button type="button" class="grn-col-filter-sort-btn ${curSortCol === colId && curSortDir === 'asc' ? 'is-active' : ''}" onclick="toggleQueueSort('${safeCol}', 'asc')">
+                <i class="ph ph-sort-ascending" aria-hidden="true"></i> Ascending
+            </button>
+            <button type="button" class="grn-col-filter-sort-btn ${curSortCol === colId && curSortDir === 'desc' ? 'is-active' : ''}" onclick="toggleQueueSort('${safeCol}', 'desc')">
+                <i class="ph ph-sort-descending" aria-hidden="true"></i> Descending
+            </button>
+        </div>
+        <div class="grn-col-filter-list">${optionsHtml}</div>
+    `;
+
+    pop.classList.remove('is-hidden');
+    const rect = triggerEl.getBoundingClientRect();
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const popW = Math.min(260, vw - 24);
+    const popH = Math.min(pop.offsetHeight || 280, vh - 24);
+    const left = Math.max(12, Math.min(rect.left - 80, vw - popW - 12));
+    const top = (rect.bottom + popH + 12 <= vh) ? (rect.bottom + 6) : Math.max(12, rect.top - popH - 6);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+};
+
+function renderQueueActiveFilterChips() {
+    const wrap = document.getElementById('queueActiveFilterChips');
+    if (!wrap) return;
+    const chips = [];
+    const { queueWarehouseFilter, queueStatusFilter, warehouses } = window.StockInStore;
+    if (queueWarehouseFilter && queueWarehouseFilter !== 'ALL') {
+        const wh = (warehouses || []).find(w => String(w.id) === String(queueWarehouseFilter));
+        const whLabel = wh ? `${wh.code} — ${wh.name}` : queueWarehouseFilter;
+        chips.push(`
+            <span class="grn-filter-chip">
+                <span>Hub: ${escapeHtml(whLabel)}</span>
+                <button type="button" onclick="onQueueWarehouseFilterChange('ALL')" aria-label="Clear hub filter">&times;</button>
+            </span>
+        `);
+    }
+    if (queueStatusFilter && queueStatusFilter !== 'ALL') {
+        const map = { READY: 'To Receive', PARTIAL: 'Partial', FULFILLED: 'Completed' };
+        chips.push(`
+            <span class="grn-filter-chip">
+                <span>Status: ${escapeHtml(map[queueStatusFilter] || queueStatusFilter)}</span>
+                <button type="button" onclick="filterQueueByStatus('ALL')" aria-label="Clear status filter">&times;</button>
+            </span>
+        `);
+    }
+    wrap.innerHTML = chips.join('');
+}
+
+function getQueueEntrySortValue(po, colId) {
+    const items = Array.isArray(po.items) ? po.items : [];
+    let ordered = 0;
+    let received = 0;
+    let amount = 0;
+    items.forEach(it => {
+        const q = Number(it.quantity || 0);
+        const r = Number(it.received_quantity || 0);
+        const p = Number(it.unit_price || it.cost_price || 0);
+        ordered += q;
+        received += r;
+        amount += (q * p);
+    });
+    switch (colId) {
+        case 'po_reference': return String(po.po_number || '');
+        case 'order_date': return normalizeIsoDate(po.order_date || po.created_at || '') || '';
+        case 'expected_delivery': return getPoExpectedEtaIso(po) || '';
+        case 'arrival_date': return getPoActualArrivalIso(po) || '';
+        case 'target_vendor': return String(po.vendor_name || '');
+        case 'delivery_facility': return String(po.delivery_location || '');
+        case 'lines': return items.length;
+        case 'ordered': return ordered;
+        case 'received': return received;
+        case 'backlog': return Math.max(0, ordered - received);
+        case 'fulfillment_pct': return ordered > 0 ? (received / ordered) * 100 : 0;
+        case 'payment_terms': return String(po.payment_terms || '');
+        case 'order_cost': return Number(po.total_amount || amount || 0);
+        case 'status': return String(po.status || '');
+        default: return '';
+    }
+}
+
+function buildUnifiedInboundTrackerEntries() {
+    const pos = Array.isArray(window.StockInStore.purchaseOrders) ? window.StockInStore.purchaseOrders : [];
+    const receipts = Array.isArray(window.StockInStore.goodsReceipts) ? window.StockInStore.goodsReceipts : [];
+    const blocked = new Set(['DRAFT', 'DRAFT PO', 'PENDING APPROVAL', 'PENDING_APPROVAL', 'APPROVAL', 'CANCELLED', 'REFUSED', 'ARCHIVED']);
+
+    const poEntries = pos.filter(po => !blocked.has(String(po.status || '').trim().toUpperCase()));
+
+    const directEntries = receipts
+        .filter(r => !r.po_number && String(r.status || '').toUpperCase() !== 'CANCELLED')
+        .map(r => ({
+            id: `dir-${r.id || r.grn_number}`,
+            is_direct_inbound: true,
+            po_number: r.grn_number,
+            grn_number: r.grn_number,
+            order_date: r.received_at || r.created_at,
+            expected_delivery: r.received_at || r.created_at,
+            arrival_date: r.received_at || r.created_at,
+            vendor_name: r.vendor_name || 'Direct Vendor',
+            delivery_location: r.delivery_location || 'Central Commissary',
+            payment_terms: r.settlement_mode || 'Direct Inbound',
+            total_amount: Number(r.gross_total || r.items_subtotal || 0),
+            status: 'Fully Received',
+            items: (r.items || []).map(it => {
+                const rec = Number(it.accepted_qty ?? it.received_qty ?? 0);
+                return {
+                    sku: it.sku,
+                    item_name: it.item_name || it.name || it.sku,
+                    quantity: rec,
+                    received_quantity: rec,
+                    unit_price: Number(it.unit_cost || 0),
+                };
+            }),
+        }));
+
+    return [...poEntries, ...directEntries];
+}
 
 window.renderOrdersQueue = function() {
     const tbody = document.getElementById('queueTableBody');
     if (!tbody) return;
 
-    const { purchaseOrders, queueWarehouseFilter, queueStatusFilter, queueSearchQuery, warehouses } = window.StockInStore;
+    const { queueWarehouseFilter, queueStatusFilter, queueSearchQuery, warehouses, goodsReceipts } = window.StockInStore;
+    const trackerEntries = buildUnifiedInboundTrackerEntries();
 
-    const filtered = purchaseOrders.filter(po => {
+    let countReady = 0;
+    let countPartial = 0;
+    let countFulfilled = 0;
+    trackerEntries.forEach(entry => {
+        const st = entry.status || 'Approved / Issued';
+        if (st === 'Fully Received') countFulfilled++;
+        else if (st === 'Partially Received') countPartial++;
+        else if (['Issued', 'Approved', 'Approved / Issued', 'Sent', 'Ready to Receive'].includes(st)) countReady++;
+    });
+    const elAll = document.getElementById('pillCountAll');
+    const elReady = document.getElementById('pillCountReady');
+    const elPartial = document.getElementById('pillCountPartial');
+    const elFulfilled = document.getElementById('pillCountFulfilled');
+    if (elAll) elAll.textContent = String(trackerEntries.length);
+    if (elReady) elReady.textContent = String(countReady);
+    if (elPartial) elPartial.textContent = String(countPartial);
+    if (elFulfilled) elFulfilled.textContent = String(countFulfilled);
+    document.querySelectorAll('[data-queue-status-pill]').forEach(btn => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-queue-status-pill') === queueStatusFilter);
+    });
+
+    const filtered = trackerEntries.filter(po => {
         if (queueWarehouseFilter !== 'ALL') {
             const wh = warehouses.find(w => w.id === queueWarehouseFilter);
             const whName = wh ? wh.name.toLowerCase() : '';
@@ -818,9 +1081,9 @@ window.renderOrdersQueue = function() {
             }
         }
 
-        const status = po.status || 'Issued';
+        const status = po.status || 'Approved / Issued';
         if (queueStatusFilter === 'READY') {
-            if (!['Issued', 'Approved', 'Approved / Issued', 'Ready to Receive', 'Draft', 'Draft PO', 'Pending Approval'].includes(status)) return false;
+            if (!['Issued', 'Approved', 'Approved / Issued', 'Sent', 'Ready to Receive'].includes(status)) return false;
         } else if (queueStatusFilter === 'PARTIAL') {
             if (status !== 'Partially Received') return false;
         } else if (queueStatusFilter === 'FULFILLED') {
@@ -843,10 +1106,28 @@ window.renderOrdersQueue = function() {
         return true;
     });
 
+    if (window.StockInStore.queueSortCol && window.StockInStore.queueSortDir) {
+        const sCol = window.StockInStore.queueSortCol;
+        const factor = window.StockInStore.queueSortDir === 'desc' ? -1 : 1;
+        filtered.sort((a, b) => {
+            const va = getQueueEntrySortValue(a, sCol);
+            const vb = getQueueEntrySortValue(b, sCol);
+            if (typeof va === 'number' && typeof vb === 'number') {
+                return (va - vb) * factor;
+            }
+            const sa = String(va || '');
+            const sb = String(vb || '');
+            if (!sa && sb) return 1;
+            if (sa && !sb) return -1;
+            return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' }) * factor;
+        });
+    }
+
+    renderQueueActiveFilterChips();
     const elVis = document.getElementById('queueCountVisible');
     const elTot = document.getElementById('queueCountTotal');
     if (elVis) elVis.textContent = filtered.length;
-    if (elTot) elTot.textContent = purchaseOrders.length;
+    if (elTot) elTot.textContent = trackerEntries.length;
 
     const visibleCols = queueColOrder
         .filter(id => activeQueueColIds.includes(id))
@@ -897,14 +1178,21 @@ window.renderOrdersQueue = function() {
         }
 
         const arrivalIso = getPoActualArrivalIso(po);
+        const linkedGrn = po.is_direct_inbound
+            ? { grn_number: po.grn_number }
+            : (goodsReceipts || []).find(g => g.po_number === po.po_number);
+        const openFn = po.is_direct_inbound
+            ? `openDirectReceiptPreview('${escapeHtml(po.grn_number)}')`
+            : `openPoInIntakeBuilder('${escapeHtml(po.po_number)}', ${status === 'Fully Received' ? 'true' : 'false'})`;
 
         const cellsHtml = visibleCols.map(col => {
             if (col.id === 'po_reference') {
                 return `
                     <td style="font-family: monospace; font-weight: 800; color: #9333ea;">
-                        <a href="javascript:void(0)" onclick="openPoInIntakeBuilder('${escapeHtml(po.po_number)}')" style="color: inherit; text-decoration: none;" title="Open in Stock Intake Sheet">
+                        <a href="javascript:void(0)" onclick="${openFn}" style="color: inherit; text-decoration: none;" title="Open in Stock Intake Sheet">
                             ${escapeHtml(po.po_number)}
                         </a>
+                        ${linkedGrn && !po.is_direct_inbound ? `<div style="font-size:10.5px;font-weight:600;color:#059669;">GRN: ${escapeHtml(linkedGrn.grn_number)}</div>` : (po.is_direct_inbound ? `<div style="font-size:10.5px;font-weight:600;color:#6b21a8;">Direct Inbound</div>` : '')}
                     </td>
                 `;
             }
@@ -959,7 +1247,7 @@ window.renderOrdersQueue = function() {
                         <button type="button" class="hr-btn hr-btn-primary hr-btn-sm" onclick="openPoInIntakeBuilder('${escapeHtml(po.po_number)}', false)">
                             <i class="ph ph-tray-arrow-down"></i> Receive Intake
                         </button>` : `
-                        <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="openPoInIntakeBuilder('${escapeHtml(po.po_number)}', true)" title="View completed Goods Receipt &amp; A4 GRN">
+                        <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" onclick="${openFn}" title="View completed Goods Receipt &amp; A4 GRN">
                             <i class="ph ph-eye"></i> View
                         </button>`}
                     </td>
@@ -1356,6 +1644,13 @@ window.discardGrnDraft = function() {
 
 // Barcode / SKU Scan Keydown Listener
 window.onGrnScanKeydown = function(e) {
+    if (window.isIntakeSheetLocked()) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            showGrnToast('This GRN is posted and locked (read-only).', 'warning');
+        }
+        return;
+    }
     if (e.key === 'Enter') {
         e.preventDefault();
         const input = document.getElementById('grnScanInput');
@@ -1447,6 +1742,11 @@ function flashTableRow(idx) {
 
 // Timeliness Badge & Header Change Listener
 window.onIntakeHeaderChanged = function() {
+    if (window.StockInStore.isCurrentGrnPosted) {
+        showGrnToast('Posted GRN is locked and cannot be modified.', 'warning');
+        applyGrnPostedLockState();
+        return;
+    }
     const activePoNum = window.StockInStore.activePoNumber || document.getElementById('intakePoSelect')?.value || '';
     const etaVal = normalizeIsoDate(document.getElementById('intakeExpectedDelivery')?.value || '');
     if (activePoNum && etaVal) {
@@ -1621,6 +1921,68 @@ function evaluateGrnStepValidation() {
     return { valid: true, reason: '' };
 }
 
+function applyGrnPostedLockState() {
+    const isPosted = !!window.StockInStore.isCurrentGrnPosted;
+    const isReadOnly = window.isIntakeSheetLocked();
+    const panel = document.getElementById('panelIntakeBuilder');
+    if (panel) {
+        panel.classList.toggle('is-grn-posted-locked', isPosted);
+    }
+
+    const lockedBanner = document.getElementById('grnPostedLockedBanner');
+    const lockedText = document.getElementById('grnPostedLockedText');
+    if (lockedBanner) {
+        lockedBanner.hidden = !isPosted;
+        if (isPosted && lockedText) {
+            const grnRef = window.StockInStore.lastPostedGrnNumber || 'Posted GRN';
+            lockedText.textContent = `Posted & Locked (${grnRef}) — Finalized in SYS_LEDGER; header and receiving lines are read-only.`;
+        }
+    }
+
+    [
+        'intakePoSelect',
+        'intakeVendorSelect',
+        'intakeMovementTypeSelect',
+        'intakeCombinedRouteSelect',
+        'intakeExpectedDelivery',
+        'intakeReceivedAt',
+        'intakeDeliverySlip',
+        'intakeDeliveryNotes',
+    ].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = isPosted;
+    });
+
+    [
+        'grnPoPickerTrigger',
+        'grnVendorPickerTrigger',
+        'grnMovementTypePickerTrigger',
+        'grnRoutePickerTrigger',
+    ].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = isPosted;
+    });
+
+    ['grnQaTempInput', 'grnQaResultSelect', 'grnQaChecklistVerified', 'btnFailQaQuarantine'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = isReadOnly;
+    });
+
+    const scanInput = document.getElementById('grnScanInput');
+    const unplannedBtn = document.getElementById('btnAddUnplannedItem') || document.querySelector('[onclick="addAdHocIntakeRow()"]');
+    if (scanInput) scanInput.disabled = isReadOnly;
+    if (unplannedBtn) unplannedBtn.disabled = isReadOnly;
+
+    if (isPosted) {
+        closeUnplannedItemPicker?.();
+        closeGrnPoPicker?.();
+        closeGrnHeaderPicker?.();
+        closeRowItemPicker?.();
+        closeLotExpiryModal?.();
+    }
+}
+window.applyGrnPostedLockState = applyGrnPostedLockState;
+
 function syncGrnStepActionButtons() {
     const mt = getActiveInboundMovementType();
     const steps = getActiveRouteSteps(mt);
@@ -1656,21 +2018,12 @@ function syncGrnStepActionButtons() {
         qaBar.hidden = !isQcStep || isReadOnly;
     }
 
-    ['intakePoSelect', 'intakeVendorSelect', 'intakeMovementTypeSelect', 'intakeExpectedDelivery', 'intakeReceivedAt', 'intakeDeliverySlip', 'intakeDeliveryNotes']
-        .forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.disabled = isPosted;
-        });
-    if (typeof window.syncGrnHeaderPickerLabels === 'function') window.syncGrnHeaderPickerLabels();
-
     const srcSelect = document.getElementById('intakeSourceLocationSelect');
     const destSelect = document.getElementById('intakeDestinationLocationSelect');
-    const scanInput = document.getElementById('grnScanInput');
-    const unplannedBtn = document.getElementById('btnAddUnplannedItem') || document.querySelector('[onclick="addAdHocIntakeRow()"]');
     if (srcSelect) srcSelect.disabled = isReadOnly || (srcSelect.options?.length || 0) <= 1;
     if (destSelect) destSelect.disabled = isReadOnly;
-    if (scanInput) scanInput.disabled = isReadOnly;
-    if (unplannedBtn) unplannedBtn.disabled = isReadOnly;
+    applyGrnPostedLockState();
+    if (typeof window.syncGrnHeaderPickerLabels === 'function') window.syncGrnHeaderPickerLabels();
     if (typeof window.syncCombinedRouteDropdown === 'function') window.syncCombinedRouteDropdown();
 
     const btnSaveDraft = document.getElementById('btnFooterSaveDraft');
@@ -2324,6 +2677,80 @@ window.openPoInIntakeBuilder = function(poNumber, viewCompleted = false) {
     }
 };
 
+window.openDirectReceiptPreview = function(grnNumber) {
+    const grn = (window.StockInStore.goodsReceipts || []).find(g => g.grn_number === grnNumber);
+    if (!grn) return;
+
+    window.StockInStore.activePoNumber = null;
+    window.StockInStore.isCurrentGrnPosted = true;
+    window.StockInStore.lastPostedGrnNumber = grn.grn_number;
+    window.StockInStore.backorderPolicy = 'CREATE_BACKORDER';
+    window.StockInStore.confirmedShortageSignature = null;
+    window.StockInStore.pendingBackorderContinuation = null;
+
+    const poSelect = document.getElementById('intakePoSelect');
+    if (poSelect) poSelect.value = '';
+    if (typeof window.syncGrnPoPickerLabel === 'function') window.syncGrnPoPickerLabel();
+
+    const vendorSelect = document.getElementById('intakeVendorSelect');
+    if (vendorSelect) {
+        vendorSelect.value = grn.vendor_id || '';
+    }
+    if (typeof window.syncGrnHeaderPickerLabels === 'function') window.syncGrnHeaderPickerLabels();
+
+    const rcvInput = document.getElementById('intakeReceivedAt');
+    if (rcvInput) rcvInput.value = normalizeIsoDate(grn.received_at || grn.created_at || '') || getTodayIsoDate();
+    const slipInput = document.getElementById('intakeDeliverySlip');
+    if (slipInput) slipInput.value = grn.delivery_slip_no || grn.delivery_slip || '';
+    const notesInput = document.getElementById('intakeDeliveryNotes');
+    if (notesInput) notesInput.value = grn.notes || '';
+
+    const activeMt = getActiveInboundMovementType();
+    const mtSteps = getActiveRouteSteps(activeMt);
+    window.StockInStore.completedRouteSteps = mtSteps.map((_, idx) => idx);
+    window.StockInStore.unlockedRouteStepIndex = Math.max(0, mtSteps.length - 1);
+    window.StockInStore.activeRouteStepIndex = Math.max(0, mtSteps.length - 1);
+    populateRouteLocationDropdowns(activeMt, false);
+    renderGrnChevronPipeline(activeMt);
+
+    window.StockInStore.intakeItems = (grn.items || []).map((it, idx) => {
+        const rec = Number(it.accepted_qty ?? it.received_qty ?? 0);
+        return {
+            purchase_order_item_id: it.purchase_order_item_id || null,
+            sku: it.sku || `SKU-${idx + 1}`,
+            name: it.item_name || it.name || it.sku,
+            specs: '',
+            uom: it.purchasing_uom || it.uom || 'PCS',
+            base_uom: it.uom || 'PCS',
+            ordered_qty: rec,
+            prev_recv_qty: 0,
+            receive_now: rec,
+            balance: 0,
+            unit_cost: Number(it.unit_cost || 0),
+            vat_type: '12% VAT',
+            trackingBy: it.lot_number ? 'lots' : 'quantity',
+            lot_number: it.lot_number || '',
+            expiry_date: it.expiry_date || '',
+            mfg_date: '',
+            notes: it.notes || '',
+            is_adhoc: true,
+        };
+    });
+
+    const docDisplay = document.getElementById('intakeDocNoDisplay');
+    if (docDisplay) docDisplay.textContent = grn.grn_number;
+    const modeBadge = document.getElementById('intakeModeBadge');
+    const modeText = document.getElementById('intakeModeText');
+    if (modeBadge && modeText) {
+        modeBadge.className = 'grn-mode-tag awarded';
+        modeText.textContent = `Posted Direct: ${grn.grn_number}`;
+    }
+
+    syncGrnBackorderStageBanner();
+    switchGrnMode('builder');
+    showGrnToast(`Viewing completed Direct Inbound (${grn.grn_number})`);
+};
+
 window.startDirectBypassIntake = function() {
     resetIntakeSheet(true);
     switchGrnMode('builder');
@@ -2379,6 +2806,7 @@ window.resetIntakeSheet = function(addBlankRow = true) {
         updateFulfillmentProgress();
         updateLiveMockup();
     }
+    syncGrnStepActionButtons();
     updateTimelinessBadge();
 };
 
@@ -2754,6 +3182,10 @@ function renderExpiryChip(dateStr) {
 
 // Lot & Expiry Specification Modal
 window.openLotExpiryModal = function(idx) {
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
+        return;
+    }
     const item = window.StockInStore.intakeItems[idx];
     if (!item) return;
 
@@ -2809,8 +3241,8 @@ window.generateRandomLotNumber = function() {
 };
 
 window.saveLotExpiryModal = function() {
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         closeLotExpiryModal();
         return;
     }
@@ -3100,8 +3532,8 @@ function scheduleLiveMockupUpdate() {
 }
 
 window.adjustRowQty = function(idx, delta) {
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     const item = window.StockInStore.intakeItems[idx];
@@ -3112,8 +3544,8 @@ window.adjustRowQty = function(idx, delta) {
 };
 
 window.onAdhocFieldChange = function(idx, field, val) {
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     const item = window.StockInStore.intakeItems[idx];
@@ -3130,8 +3562,8 @@ window.onAdhocFieldChange = function(idx, field, val) {
 };
 
 window.onReceiveQtyInput = function(idx, val) {
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     const item = window.StockInStore.intakeItems[idx];
@@ -3214,8 +3646,8 @@ window.onReceiveQtyInput = function(idx, val) {
 };
 
 window.setRowReceiveQty = function(idx, qty) {
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     const item = window.StockInStore.intakeItems[idx];
@@ -3581,6 +4013,10 @@ window.renderGrnHeaderPickerList = function(query = '') {
 
 window.toggleGrnHeaderPicker = function(kind, triggerEl, event) {
     if (event) event.stopPropagation();
+    if (window.StockInStore.isCurrentGrnPosted) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
+        return;
+    }
     const dd = document.getElementById('grnHeaderFieldPickerDropdown');
     if (!dd || triggerEl?.disabled) return;
 
@@ -3674,10 +4110,11 @@ window.renderGrnPoPickerList = function(query = '') {
     const listEl = document.getElementById('grnPoPickerList');
     if (!listEl) return;
 
+    const blocked = new Set(['DRAFT', 'DRAFT PO', 'PENDING APPROVAL', 'PENDING_APPROVAL', 'APPROVAL', 'CANCELLED', 'REFUSED', 'ARCHIVED']);
     const orders = (Array.isArray(window.StockInStore.purchaseOrders) ? window.StockInStore.purchaseOrders : [])
         .filter(po => {
-            const st = po.status || 'Issued';
-            return st !== 'Cancelled' && st !== 'Archived';
+            const st = String(po.status || 'Approved / Issued').trim().toUpperCase();
+            return !blocked.has(st);
         });
     const activePo = String(document.getElementById('intakePoSelect')?.value || '').trim();
     const q = String(query || '').trim().toLowerCase();
@@ -3720,6 +4157,10 @@ window.renderGrnPoPickerList = function(query = '') {
 
 window.toggleGrnPoPicker = function(event) {
     if (event) event.stopPropagation();
+    if (window.StockInStore.isCurrentGrnPosted) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
+        return;
+    }
     const trigger = document.getElementById('grnPoPickerTrigger');
     const dd = document.getElementById('grnPoPickerDropdown');
     if (!dd || trigger?.disabled) return;
@@ -3802,8 +4243,8 @@ window.renderRowItemPickerList = function(query = '') {
 
 window.toggleRowItemPicker = function(idx, triggerEl, event) {
     if (event) event.stopPropagation();
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     const dd = document.getElementById('grnRowItemPickerDropdown');
@@ -3853,8 +4294,8 @@ window.selectCustomUnlistedForActiveRow = function() {
 
 window.toggleUnplannedItemPicker = function(event) {
     if (event) event.stopPropagation();
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     const dd = document.getElementById('grnUnplannedItemDropdown');
@@ -3885,8 +4326,8 @@ window.addAdHocIntakeRowBySku = function(sku) {
 };
 
 window.addAdHocIntakeRow = function(product = null, isBlankCustom = false) {
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     const products = Array.isArray(window.StockInStore.products) ? window.StockInStore.products : [];
@@ -3927,8 +4368,8 @@ window.addAdHocIntakeRow = function(product = null, isBlankCustom = false) {
 };
 
 window.removeAdHocRow = function(idx) {
-    if (isViewingCompletedStepReadOnly()) {
-        showGrnToast('Completed step is read-only. Return to active step to edit.', 'warning');
+    if (window.isIntakeSheetLocked()) {
+        showGrnToast('This GRN is posted and locked (read-only).', 'warning');
         return;
     }
     window.StockInStore.intakeItems.splice(idx, 1);
@@ -4414,6 +4855,10 @@ document.addEventListener('click', (e) => {
     if (qDd && !qDd.contains(e.target) && e.target.id !== 'btnQueueTableSettings') {
         qDd.style.display = 'none';
     }
+    const qFiltPop = document.getElementById('queueColFilterPopover');
+    if (qFiltPop && !qFiltPop.contains(e.target) && !e.target?.closest?.('.grn-th-filter-btn')) {
+        closeQueueColumnFilterPopover();
+    }
     const bDd = document.getElementById('grnBuilderSettingsDropdown');
     if (bDd && !bDd.contains(e.target) && e.target.id !== 'btnGrnBuilderSettings') {
         bDd.style.display = 'none';
@@ -4456,6 +4901,7 @@ if (typeof document !== 'undefined') {
             closeGrnPoPicker();
             closeGrnHeaderPicker();
             closeRowItemPicker();
+            closeQueueColumnFilterPopover();
             const qDd = document.getElementById('queueTableSettingsDropdown');
             if (qDd) qDd.style.display = 'none';
             const bDd = document.getElementById('grnBuilderSettingsDropdown');
@@ -4738,12 +5184,16 @@ function executeIntakeSubmission(backorderPolicy) {
         window.StockInStore.activeRouteStepIndex = Math.max(0, mtSteps.length - 1);
 
         renderGrnChevronPipeline(activeMt);
+        syncGrnStepActionButtons();
         renderIntakeTable();
         updateFulfillmentProgress();
         updateLiveMockup();
         renderOrdersQueue();
         renderKpis();
         syncGrnBackorderStageBanner();
+        window.dispatchEvent(new CustomEvent('rms:grn-posted', {
+            detail: { grn_number: grnNo, po_number: poNumber || null }
+        }));
         const finalStepObj = mtSteps[mtSteps.length - 1] || {};
         triggerGrnStageMovementSimulation(
             finalStepObj.from_area || 'Receiving / QA',
@@ -4799,6 +5249,10 @@ document.addEventListener('keydown', (e) => {
         if (window.StockInStore.activeMode !== 'builder') {
             switchGrnMode('builder');
         }
+        if (window.isIntakeSheetLocked()) {
+            showGrnToast('This GRN is posted and locked (read-only).', 'warning');
+            return;
+        }
         setTimeout(() => document.getElementById('grnScanInput')?.focus(), 50);
     } else if (e.key === 'F10') {
         if (window.StockInStore.activeMode === 'builder') {
@@ -4826,6 +5280,7 @@ document.addEventListener('keydown', (e) => {
         closeGrnPoPicker();
         closeGrnHeaderPicker();
         closeRowItemPicker();
+        closeQueueColumnFilterPopover();
     } else if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
         e.preventDefault();
         const search = document.getElementById('queueSearchInput');

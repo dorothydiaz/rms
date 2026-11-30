@@ -51,6 +51,10 @@
             </div>
         </div>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="wh-btn wh-btn-secondary" onclick="window.location.href='{{ route('inventory.mobile-wms') }}'">
+                <i class="ph ph-device-mobile-camera" aria-hidden="true"></i>
+                <span>Handheld WMS</span>
+            </button>
             <button type="button" class="wh-btn wh-btn-primary" onclick="openWarehouseModal()">
                 <i class="ph ph-plus-circle"></i>
                 <span>New Warehouse</span>

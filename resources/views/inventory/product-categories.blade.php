@@ -18,12 +18,16 @@
             saveItem: @json(route('inventory.api.items.save')),
             importItems: @json(route('inventory.api.items.import')),
             deleteItemBase: @json(url('/inventory/api/items')),
+            lifecycleBase: @json(url('/inventory/api/items')),
+            barcodeLookup: @json(route('inventory.api.items.barcode-lookup')),
+            atpBase: @json(url('/inventory/api/items')),
             saveCategory: @json(route('inventory.api.categories.save')),
             deleteCategory: @json(route('inventory.api.categories.delete')),
         },
         data: {
             initialProducts: @json($initialProducts ?? []),
             initialCategories: @json($initialCategories ?? []),
+            glAccounts: @json($glAccounts ?? []),
         }
     });
 </script>
@@ -237,6 +241,10 @@
                     <button type="button" class="rfq-tab-btn inv-drawer-tab-btn" data-tab="tab-pricing">
                         <i class="ph ph-currency-circle-dollar"></i>
                         <span>Pricing, Margin &amp; Suppliers</span>
+                    </button>
+                    <button type="button" class="rfq-tab-btn inv-drawer-tab-btn" data-tab="tab-governance">
+                        <i class="ph ph-shield-check"></i>
+                        <span>Lifecycle, Barcodes &amp; GL</span>
                     </button>
                     <button type="button" class="rfq-tab-btn inv-drawer-tab-btn" data-tab="tab-audit">
                         <i class="ph ph-clock-counter-clockwise"></i>
@@ -624,7 +632,7 @@
                                             <i class="ph ph-git-branch" style="color: #9333ea;"></i>
                                             <span>Automated Reordering Rules Engine</span>
                                         </div>
-                                        <span class="inv-status-pill active" style="font-size: 0.68rem;">Auto PO &amp; Transfer Ready</span>
+                                        <span class="inv-status-pill active" id="itemReorderRuleSyncBadge" style="font-size: 0.68rem;">Auto PO &amp; Transfer Ready</span>
                                     </div>
                                     <div class="inv-detail-section-body" style="justify-content: space-between;">
                                         <p style="font-size: 0.74rem; color: var(--inv-text-medium); margin: 0; line-height: 1.45;">
@@ -856,6 +864,202 @@
                     <!-- Dynamically populated by renderProductAuditLogs -->
                 </div>
             </div>
+
+            <!-- Tab 5: Phase 2 Lifecycle, 6-Bucket ATP, Barcodes, Item UoM Overrides & GL Mapping -->
+            <div class="drawer-tab-pane" id="pane-tab-governance" style="display: none;">
+                <div class="inv-detail-bento-grid">
+                    <div class="inv-detail-main-col">
+                        <!-- 6-Bucket Real-Time Stock & ATP Readout -->
+                        <div class="inv-detail-section-card">
+                            <div class="inv-detail-section-head">
+                                <div class="inv-detail-section-title">
+                                    <i class="ph ph-chart-pie-slice" aria-hidden="true"></i>
+                                    <span>Real-Time 6-Bucket Stock &amp; Available-to-Promise (ATP)</span>
+                                </div>
+                                <span class="inv-detail-section-badge" id="govAtpFormulaHint">ATP = Avail + In-Transit + On-Order - Demand</span>
+                            </div>
+                            <div class="inv-detail-section-body">
+                                <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;">
+                                    <div style="padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;">
+                                        <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">On-Hand</div>
+                                        <div style="font-size:15px;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;" id="govBucketOnHand">0</div>
+                                    </div>
+                                    <div style="padding:8px 10px;border:1px solid #fde68a;border-radius:8px;background:#fffbeb;">
+                                        <div style="font-size:10px;font-weight:700;color:#b45309;text-transform:uppercase;">Quarantined</div>
+                                        <div style="font-size:15px;font-weight:800;color:#92400e;font-variant-numeric:tabular-nums;" id="govBucketQuarantined">0</div>
+                                    </div>
+                                    <div style="padding:8px 10px;border:1px solid #bfdbfe;border-radius:8px;background:#eff6ff;">
+                                        <div style="font-size:10px;font-weight:700;color:#1d4ed8;text-transform:uppercase;">Reserved</div>
+                                        <div style="font-size:15px;font-weight:800;color:#1e40af;font-variant-numeric:tabular-nums;" id="govBucketReserved">0</div>
+                                    </div>
+                                    <div style="padding:8px 10px;border:1px solid #a7f3d0;border-radius:8px;background:#ecfdf5;">
+                                        <div style="font-size:10px;font-weight:700;color:#047857;text-transform:uppercase;">Available</div>
+                                        <div style="font-size:15px;font-weight:800;color:#065f46;font-variant-numeric:tabular-nums;" id="govBucketAvailable">0</div>
+                                    </div>
+                                    <div style="padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;">
+                                        <div style="font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;">Incoming</div>
+                                        <div style="font-size:15px;font-weight:800;color:#334155;font-variant-numeric:tabular-nums;" id="govBucketIncoming">0</div>
+                                    </div>
+                                    <div style="padding:8px 10px;border:1px solid #d8b4fe;border-radius:8px;background:#faf5ff;">
+                                        <div style="font-size:10px;font-weight:700;color:#7e22ce;text-transform:uppercase;">ATP Promisable</div>
+                                        <div style="font-size:15px;font-weight:800;color:#6b21a8;font-variant-numeric:tabular-nums;" id="govBucketAtp">0</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Classification & Lifecycle Engine -->
+                        <div class="inv-detail-section-card" style="margin-top: 12px;">
+                            <div class="inv-detail-section-head">
+                                <div class="inv-detail-section-title">
+                                    <i class="ph ph-git-commit" aria-hidden="true"></i>
+                                    <span>Inventory Class &amp; Lifecycle Status Engine</span>
+                                </div>
+                                <span class="inv-detail-section-badge">Delete Protected with History</span>
+                            </div>
+                            <div class="inv-detail-section-body">
+                                <div class="inv-form-row-2">
+                                    <div class="inv-form-group">
+                                        <label for="formInventoryClass">Inventory Classification</label>
+                                        <select id="formInventoryClass" class="inv-form-select">
+                                            <option value="RAW_MATERIAL">Raw Material (Component)</option>
+                                            <option value="WIP">Work-in-Progress (Semi-Finished)</option>
+                                            <option value="FINISHED_GOOD">Finished Good (Sellable)</option>
+                                            <option value="CONSUMABLE">Consumable / Packaging</option>
+                                            <option value="SERVICE">Non-Stock / Service</option>
+                                        </select>
+                                    </div>
+                                    <div class="inv-form-group">
+                                        <label for="formLifecycleStatus">Lifecycle Status</label>
+                                        <select id="formLifecycleStatus" class="inv-form-select" onchange="toggleLifecycleBlockCheckboxes()">
+                                            <option value="ACTIVE">Active (Normal Operations)</option>
+                                            <option value="BLOCKED">Blocked / On-Hold (Granular Freeze)</option>
+                                            <option value="DISCONTINUED">Discontinued (Sell-Off Remaining Only)</option>
+                                            <option value="OBSOLETE">Obsolete / Archived (Zero Stock Only)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+                                    <label class="inv-checkbox-card" style="padding:8px 10px;flex:1 1 160px;">
+                                        <input type="checkbox" id="formBlockPurchasing">
+                                        <div>
+                                            <div class="inv-checkbox-title" style="font-size:12px;">Block Purchasing</div>
+                                            <div class="inv-checkbox-desc" style="font-size:10.5px;">Stops new POs &amp; GRNs</div>
+                                        </div>
+                                    </label>
+                                    <label class="inv-checkbox-card" style="padding:8px 10px;flex:1 1 160px;">
+                                        <input type="checkbox" id="formBlockSales">
+                                        <div>
+                                            <div class="inv-checkbox-title" style="font-size:12px;">Block Sales</div>
+                                            <div class="inv-checkbox-desc" style="font-size:10.5px;">Stops SO &amp; POS dispatch</div>
+                                        </div>
+                                    </label>
+                                    <label class="inv-checkbox-card" style="padding:8px 10px;flex:1 1 160px;">
+                                        <input type="checkbox" id="formBlockMovements">
+                                        <div>
+                                            <div class="inv-checkbox-title" style="font-size:12px;">Block Movements</div>
+                                            <div class="inv-checkbox-desc" style="font-size:10.5px;">Stops Transfers &amp; Issues</div>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Multi-Barcode & RFID Mapping -->
+                        <div class="inv-detail-section-card" style="margin-top: 12px;">
+                            <div class="inv-detail-section-head">
+                                <div class="inv-detail-section-title">
+                                    <i class="ph ph-barcode" aria-hidden="true"></i>
+                                    <span>Multi-Barcode &amp; RFID Alias Mapping</span>
+                                </div>
+                                <button type="button" class="inv-action-btn-primary" onclick="addGovernanceBarcodeRow()" style="padding: 4px 10px; font-size: 0.72rem;">
+                                    <i class="ph ph-plus"></i>
+                                    <span>Add Barcode / RFID</span>
+                                </button>
+                            </div>
+                            <div class="inv-detail-section-body" id="govBarcodesContainer" style="display:flex;flex-direction:column;gap:8px;">
+                                <!-- Populated via JS -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="inv-detail-side-col">
+                        <!-- GL Account Mapping -->
+                        <div class="inv-detail-section-card">
+                            <div class="inv-detail-section-head">
+                                <div class="inv-detail-section-title">
+                                    <i class="ph ph-bank" aria-hidden="true"></i>
+                                    <span>GL Account Mapping</span>
+                                </div>
+                            </div>
+                            <div class="inv-detail-section-body" style="display:flex;flex-direction:column;gap:10px;">
+                                <div class="inv-form-group">
+                                    <label for="formGlInventory">Inventory Asset Account</label>
+                                    <select id="formGlInventory" class="inv-form-select">
+                                        <option value="">Inherit Category / System Role</option>
+                                        @foreach($glAccounts ?? [] as $acc)
+                                            <option value="{{ $acc->account_id }}">{{ $acc->account_code }} — {{ $acc->account_name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="inv-form-group">
+                                    <label for="formGlCogs">COGS Account</label>
+                                    <select id="formGlCogs" class="inv-form-select">
+                                        <option value="">Inherit Category / System Role</option>
+                                        @foreach($glAccounts ?? [] as $acc)
+                                            <option value="{{ $acc->account_id }}">{{ $acc->account_code }} — {{ $acc->account_name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="inv-form-group">
+                                    <label for="formGlRevenue">Sales Revenue Account</label>
+                                    <select id="formGlRevenue" class="inv-form-select">
+                                        <option value="">Inherit Category / System Role</option>
+                                        @foreach($glAccounts ?? [] as $acc)
+                                            <option value="{{ $acc->account_id }}">{{ $acc->account_code }} — {{ $acc->account_name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="inv-form-group">
+                                    <label for="formGlVariance">Price Variance Account</label>
+                                    <select id="formGlVariance" class="inv-form-select">
+                                        <option value="">Inherit Category / System Role</option>
+                                        @foreach($glAccounts ?? [] as $acc)
+                                            <option value="{{ $acc->account_id }}">{{ $acc->account_code }} — {{ $acc->account_name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="inv-form-group">
+                                    <label for="formGlScrap">Scrap / Write-Off Expense Account</label>
+                                    <select id="formGlScrap" class="inv-form-select">
+                                        <option value="">Inherit Category / System Role</option>
+                                        @foreach($glAccounts ?? [] as $acc)
+                                            <option value="{{ $acc->account_id }}">{{ $acc->account_code }} — {{ $acc->account_name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Item-Specific UoM Conversion Overrides -->
+                        <div class="inv-detail-section-card" style="margin-top: 12px;">
+                            <div class="inv-detail-section-head">
+                                <div class="inv-detail-section-title">
+                                    <i class="ph ph-scales" aria-hidden="true"></i>
+                                    <span>Item UoM Overrides</span>
+                                </div>
+                                <button type="button" class="inv-btn-quick-create" onclick="addGovernanceUomOverrideRow()">
+                                    <i class="ph ph-plus"></i>
+                                    <span>Add Override</span>
+                                </button>
+                            </div>
+                            <div class="inv-detail-section-body" id="govUomOverridesContainer" style="display:flex;flex-direction:column;gap:8px;">
+                                <!-- Populated via JS -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </form>
     </div>
 
@@ -1011,6 +1215,14 @@
                 <div class="inv-form-group">
                     <label for="modalCategoryDesc">Category Info / Description</label>
                     <textarea id="modalCategoryDesc" class="inv-form-textarea" style="min-height: 60px;" placeholder="e.g. Cold bar ingredients, syrups, and beverage packaging"></textarea>
+                </div>
+                <div class="inv-form-group">
+                    <label for="modalCategoryValuation">Default Cost Valuation Method</label>
+                    <select id="modalCategoryValuation" class="inv-form-select">
+                        <option value="WEIGHTED_AVERAGE">Weighted Average Cost</option>
+                        <option value="FIFO">FIFO (First-In, First-Out)</option>
+                        <option value="STANDARD_COST">Standard Cost</option>
+                    </select>
                 </div>
 
                 <!-- Category Icon Selector -->

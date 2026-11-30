@@ -1209,4 +1209,30 @@
         grid-column: span 1;
     }
 }
+.is-hidden { display: none !important; }
+
+/* Batch Draft Modal: clean separated Order Qty & Custom UOM alignment */
+#batchModalBackdrop .rr-batch-modal-table th,
+#batchModalBackdrop .rr-batch-modal-table td {
+    vertical-align: middle;
+}
+
+#batchModalBackdrop .rr-batch-qty {
+    width: 92px;
+    padding: 5px 8px;
+    font-size: 0.8rem;
+    text-align: right;
+    font-weight: 700;
+    color: var(--brand-primary-dark, #7e22ce);
+    font-variant-numeric: tabular-nums;
+}
+
+#batchModalBackdrop .rr-batch-uom-cell {
+    min-width: 132px;
+    vertical-align: middle;
+}
+
+.uom-dropdown-menu.is-portal-open {
+    z-index: 10300 !important;
+}
 

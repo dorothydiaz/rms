@@ -24,6 +24,18 @@ class InventoryItem extends Model
         'storage_location',
         'metadata',
         'is_active',
+        'inventory_class',
+        'lifecycle_status',
+        'block_purchasing',
+        'block_sales',
+        'block_movements',
+        'gl_inventory_account_id',
+        'gl_cogs_account_id',
+        'gl_revenue_account_id',
+        'gl_variance_account_id',
+        'gl_scrap_account_id',
+        'abc_class',
+        'abc_last_computed_at',
     ];
 
     protected $casts = [
@@ -34,6 +46,10 @@ class InventoryItem extends Model
         'max_stock' => 'decimal:2',
         'metadata' => 'array',
         'is_active' => 'boolean',
+        'block_purchasing' => 'boolean',
+        'block_sales' => 'boolean',
+        'block_movements' => 'boolean',
+        'abc_last_computed_at' => 'datetime',
     ];
 
     public function ledgerEntries(): HasMany
@@ -59,5 +75,15 @@ class InventoryItem extends Model
     public function wasteItems(): HasMany
     {
         return $this->hasMany(WasteRecordItem::class, 'inventory_item_id');
+    }
+
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ItemBarcode::class, 'inventory_item_id');
+    }
+
+    public function uomOverrides(): HasMany
+    {
+        return $this->hasMany(ItemUomConversion::class, 'item_id');
     }
 }

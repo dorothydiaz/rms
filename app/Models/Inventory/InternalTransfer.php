@@ -60,6 +60,8 @@ class InternalTransfer extends Model
         'has_discrepancy',
         'idempotency_key',
         'notes',
+        'deficit_po_id',
+        'deficit_po_number',
     ];
 
     protected $casts = [

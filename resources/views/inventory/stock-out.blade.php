@@ -17,6 +17,16 @@
             stockOutData: @json(route('inventory.api.stock-out-data')),
             warehousesPage: @json(route('inventory.warehouses')),
             movementFlowsPage: @json(route('inventory.movement-flows')),
+            wavesIndex: @json(route('inventory.api.stock-out.waves.index')),
+            createWave: @json(route('inventory.api.stock-out.waves.create')),
+            releaseWave: @json(route('inventory.api.stock-out.waves.release', ['id' => '__ID__'])),
+            confirmWavePicks: @json(route('inventory.api.stock-out.waves.confirm-picks', ['id' => '__ID__'])),
+            cancelWave: @json(route('inventory.api.stock-out.waves.cancel', ['id' => '__ID__'])),
+            reservationsIndex: @json(route('inventory.api.stock-out.reservations.index')),
+            createReservation: @json(route('inventory.api.stock-out.reservations.create')),
+            promoteReservation: @json(route('inventory.api.stock-out.reservations.promote', ['id' => '__ID__'])),
+            releaseReservation: @json(route('inventory.api.stock-out.reservations.release', ['id' => '__ID__'])),
+            kitPreview: @json(route('inventory.api.stock-out.kit-preview')),
         },
         company: {
             name: @json($companyName ?? config('app.name', 'RMS')),
@@ -33,6 +43,9 @@
             initialWarehouses: @json($initialWarehouses ?? []),
             initialStorageAreas: @json($initialStorageAreas ?? []),
             initialMovementTypes: @json($initialMovementTypes ?? []),
+            initialWaves: @json($initialWaves ?? []),
+            initialReservations: @json($initialReservations ?? []),
+            initialKitBoms: @json($initialKitBoms ?? []),
             csrfToken: @json(csrf_token()),
         }
     });
@@ -41,6 +54,7 @@
 
 @push('scripts')
     @vite('resources/js/modules/stock-out.js')
+    @vite('resources/js/modules/stock-out-phase6.js')
 @endpush
 
 @section('content')
@@ -96,6 +110,16 @@
             <span class="rfq-tab-badge" id="badgePendingPickCount" style="background: #fef3c7; color: #b45309; border-color: #fde68a;">
                 {{ ($initialOrders ?? collect())->whereIn('status', ['DRAFT', 'PICKING', 'PACKED'])->count() > 0 ? ($initialOrders ?? collect())->whereIn('status', ['DRAFT', 'PICKING', 'PACKED'])->count() . ' Active' : 'New Requisition' }}
             </span>
+        </button>
+        <button type="button" class="rfq-tab-btn tab-btn" id="tabBtnWaves" onclick="switchOutTab('tab-out-waves')">
+            <i class="ph ph-stack" aria-hidden="true"></i>
+            <span>Wave Picking</span>
+            <span class="rfq-tab-badge" id="badgeWaveCount">{{ count($initialWaves ?? []) }} Waves</span>
+        </button>
+        <button type="button" class="rfq-tab-btn tab-btn" id="tabBtnReservations" onclick="switchOutTab('tab-out-reservations')">
+            <i class="ph ph-lock-key" aria-hidden="true"></i>
+            <span>Stock Reservations</span>
+            <span class="rfq-tab-badge" id="badgeReservationCount">{{ count($initialReservations ?? []) }} Active</span>
         </button>
     </nav>
 
@@ -697,6 +721,176 @@
         <span id="outResumeBannerText">Unsaved outbound draft found.</span>
         <button type="button" class="grn-btn grn-btn-primary grn-btn-xs" onclick="resumeOutDraft()">Resume</button>
         <button type="button" class="grn-btn grn-btn-ghost grn-btn-xs" onclick="discardOutDraft()">Discard</button>
+    </div>
+
+    <!-- Phase 6 Tab: Outbound Wave & Batch Picking -->
+    <section class="rfq-tab-pane out-tab-panel is-hidden" id="tab-out-waves" aria-labelledby="tabBtnWaves">
+        <div class="hr-card" style="padding:18px;margin-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;color:var(--text-primary,#0f172a);">Outbound Wave &amp; Batch Picking</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary,#64748b);">Consolidate outbound orders into bin-sorted pick waves with one-click HARD stock lock.</p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnOpenCreateWaveModal">
+                    <i class="ph ph-plus" aria-hidden="true"></i> Create Pick Wave
+                </button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="po-table rfq-table out-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Wave / Name</th>
+                            <th>Strategy</th>
+                            <th>Picker</th>
+                            <th style="text-align:right;">Orders</th>
+                            <th style="text-align:right;">Progress</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="outWavesBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- Phase 6 Tab: Hard & Soft Stock Reservations -->
+    <section class="rfq-tab-pane out-tab-panel is-hidden" id="tab-out-reservations" aria-labelledby="tabBtnReservations">
+        <div class="hr-card" style="padding:18px;margin-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;color:var(--text-primary,#0f172a);">Stock Reservations (Hard &amp; Soft Allocation)</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary,#64748b);">Lock branch stock with HARD reservations or stage advisory SOFT holds before promotion.</p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnOpenCreateReservationModal">
+                    <i class="ph ph-lock-simple" aria-hidden="true"></i> New Reservation
+                </button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="po-table rfq-table out-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Reservation #</th>
+                            <th>SKU / Item</th>
+                            <th>Type</th>
+                            <th>Reference</th>
+                            <th style="text-align:right;">Reserved Qty</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="outReservationsBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- Phase 6 Modal: Create Pick Wave -->
+    <div id="createWaveModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="createWaveModalTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:1050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="hr-card" style="width:100%;max-width:540px;padding:20px;max-height:90vh;overflow-y:auto;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+                <h3 id="createWaveModalTitle" style="margin:0;font-size:1rem;font-weight:700;">Create Outbound Pick Wave</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseCreateWaveModal" aria-label="Close create wave modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div style="display:grid;gap:12px;">
+                <div>
+                    <label for="waveNameInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Wave Name</label>
+                    <input type="text" id="waveNameInput" class="hr-input" aria-label="Wave Name" placeholder="e.g. Morning Dispatch Wave">
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="waveStrategyInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Pick Strategy</label>
+                        <select id="waveStrategyInput" class="hr-input" aria-label="Pick Strategy">
+                            <option value="ZONE_BIN">Zone / Storage Bin Walk Path</option>
+                            <option value="FIFO_LOT">FIFO Lot Sequence</option>
+                            <option value="SINGLE_BATCH">Single Batch Consolidation</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="wavePickerInput" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Assigned Picker</label>
+                        <input type="text" id="wavePickerInput" class="hr-input" aria-label="Assigned Picker" placeholder="e.g. Juan Dela Cruz">
+                    </div>
+                </div>
+                <div>
+                    <span style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:6px;">Eligible Orders</span>
+                    <div id="waveOrdersChecklist" style="border:1px solid var(--border-color,#e2e8f0);border-radius:8px;padding:10px;max-height:180px;overflow-y:auto;"></div>
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelCreateWaveModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmCreateWave">Create Pick Wave</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 6 Modal: Wave Pick Tasks -->
+    <div id="waveTasksModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="waveTasksTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:1050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="hr-card" style="width:100%;max-width:720px;padding:20px;max-height:90vh;overflow-y:auto;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+                <h3 id="waveTasksTitle" style="margin:0;font-size:1rem;font-weight:700;">Pick Wave Tasks</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseWaveTasksModal" aria-label="Close wave tasks modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="po-table rfq-table out-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Location</th>
+                            <th>SKU / Item</th>
+                            <th style="text-align:right;">Requested</th>
+                            <th style="text-align:right;">Picked Qty</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="waveTasksBody"></tbody>
+                </table>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmWavePicks">Confirm Picked Quantities</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 6 Modal: Create Stock Reservation -->
+    <div id="createReservationModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="createReservationModalTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:1050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="hr-card" style="width:100%;max-width:480px;padding:20px;max-height:90vh;overflow-y:auto;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+                <h3 id="createReservationModalTitle" style="margin:0;font-size:1rem;font-weight:700;">New Stock Reservation</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseRsvModal" aria-label="Close reservation modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div style="display:grid;gap:12px;">
+                <div>
+                    <label for="rsvItemId" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Inventory Item</label>
+                    <select id="rsvItemId" class="hr-input" aria-label="Inventory Item"></select>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="rsvType" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Reservation Type</label>
+                        <select id="rsvType" class="hr-input" aria-label="Reservation Type">
+                            <option value="HARD">HARD (Locks Stock)</option>
+                            <option value="SOFT">SOFT (Advisory Hold)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="rsvQty" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Reserved Qty</label>
+                        <input type="number" step="0.0001" min="0.0001" id="rsvQty" class="hr-input" aria-label="Reserved Qty" placeholder="0.00">
+                    </div>
+                </div>
+                <div>
+                    <label for="rsvRefNo" style="display:block;font-size:0.78rem;font-weight:600;margin-bottom:4px;">Reference #</label>
+                    <input type="text" id="rsvRefNo" class="hr-input" aria-label="Reference Number" placeholder="e.g. SO-2026-001">
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelRsvModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmCreateRsv">Reserve Stock</button>
+            </div>
+        </div>
     </div>
 
 </div>

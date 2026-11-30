@@ -19,3 +19,4 @@ textarea.wst-form-control { height: 80px; padding: 10px 12px; resize: vertical; 
 .wst-modal-body { padding: 24px; font-size: 13px; line-height: 1.6; }
 .wst-modal-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 16px 24px; border-top: 1px solid #f1f5f9; background: #f8fafc; border-bottom-left-radius: 16px; border-bottom-right-radius: 16px; }
 @media (max-width: 1024px) { .wst-form-grid { grid-template-columns: 1fr; } }
+.is-hidden { display: none !important; }

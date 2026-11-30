@@ -14,6 +14,7 @@ use App\Models\Inventory\InternalTransfer;
 use App\Models\Inventory\InternalTransferItem;
 use App\Models\Inventory\InventoryItem;
 use App\Models\User;
+use DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -599,6 +600,26 @@ class StockTransferService
             $transfer->load('items');
             $actorName = $this->resolveActorName($actor, $data['approved_by'] ?? 'Source Branch Manager');
 
+            try {
+                $gov = app(InventoryGovernanceService::class);
+                $gov->assertSegregationOfDuties(
+                    $transfer->company_id !== null ? (int) $transfer->company_id : null,
+                    'Stock Transfer',
+                    (string) $transfer->transfer_number,
+                    $transfer->requested_by,
+                    $actorName
+                );
+                $gov->assertBranchWarehouseAccess(
+                    $actor,
+                    $transfer->company_id !== null ? (int) $transfer->company_id : null,
+                    $transfer->source_branch_id !== null ? (int) $transfer->source_branch_id : null,
+                    null,
+                    'approve'
+                );
+            } catch (DomainException $e) {
+                throw ValidationException::withMessages(['transfer_id' => [$e->getMessage()]]);
+            }
+
             $qtyUpdates = [];
             foreach (($data['items'] ?? []) as $row) {
                 $qtyUpdates[(string) $row['sku']] = (float) ($row['approved_qty'] ?? $row['transferred_qty'] ?? 0);
@@ -1035,6 +1056,19 @@ class StockTransferService
             $line->save();
 
             if ($shipQty > 0) {
+                if (!empty($line->batch_lot_no)) {
+                    try {
+                        app(TraceabilityAndExpiryService::class)->assertLotNotExpired(
+                            (string) $line->sku,
+                            (string) $line->batch_lot_no
+                        );
+                    } catch (DomainException $e) {
+                        throw ValidationException::withMessages([
+                            'items' => [$e->getMessage()],
+                        ]);
+                    }
+                }
+
                 $dispatchLines[] = [
                     'item_id' => (int) $line->inventory_item_id,
                     'sku' => $line->sku,

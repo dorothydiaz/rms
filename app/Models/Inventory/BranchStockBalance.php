@@ -18,9 +18,11 @@ class BranchStockBalance extends Model
         'inventory_item_id',
         'sku',
         'on_hand_qty',
+        'quarantined_qty',
         'reserved_qty',
         'in_transit_in_qty',
         'in_transit_out_qty',
+        'on_order_qty',
         'avg_unit_cost',
         'last_movement_at',
     ];
@@ -30,9 +32,11 @@ class BranchStockBalance extends Model
         'branch_id' => 'integer',
         'inventory_item_id' => 'integer',
         'on_hand_qty' => 'decimal:4',
+        'quarantined_qty' => 'decimal:4',
         'reserved_qty' => 'decimal:4',
         'in_transit_in_qty' => 'decimal:4',
         'in_transit_out_qty' => 'decimal:4',
+        'on_order_qty' => 'decimal:4',
         'avg_unit_cost' => 'decimal:4',
         'last_movement_at' => 'datetime',
     ];
@@ -53,6 +57,6 @@ class BranchStockBalance extends Model
 
     public function getAvailableQtyAttribute(): float
     {
-        return max(0.0, round((float) $this->on_hand_qty - (float) $this->reserved_qty, 4));
+        return max(0.0, round((float) $this->on_hand_qty - (float) ($this->quarantined_qty ?? 0) - (float) $this->reserved_qty, 4));
     }
 }

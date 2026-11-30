@@ -1455,3 +1455,7 @@
         transition-duration: 0.01ms !important;
     }
 }
+
+.is-hidden {
+    display: none !important;
+}

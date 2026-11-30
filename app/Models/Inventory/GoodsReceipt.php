@@ -37,6 +37,14 @@ class GoodsReceipt extends Model
         'received_by',
         'status',
         'notes',
+        'warehouse_id',
+        'gl_journal_id',
+        'gl_journal_number',
+        'reversal_doc_no',
+        'reversed_by',
+        'reversed_at',
+        'three_way_match_status',
+        'landed_cost_allocated_total',
     ];
 
     protected $casts = [
@@ -46,7 +54,9 @@ class GoodsReceipt extends Model
         'total_landed_costs' => 'decimal:2',
         'items_subtotal' => 'decimal:2',
         'gross_total' => 'decimal:2',
+        'landed_cost_allocated_total' => 'decimal:2',
         'received_at' => 'datetime',
+        'reversed_at' => 'datetime',
     ];
 
     public function purchaseOrder(): BelongsTo
@@ -57,5 +67,10 @@ class GoodsReceipt extends Model
     public function items(): HasMany
     {
         return $this->hasMany(GoodsReceiptItem::class, 'goods_receipt_id');
+    }
+
+    public function landedCostVouchers(): HasMany
+    {
+        return $this->hasMany(LandedCostVoucher::class, 'goods_receipt_id');
     }
 }

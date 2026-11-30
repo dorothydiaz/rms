@@ -37,6 +37,9 @@ class WarehouseLocation extends Model
         'is_default',
         'max_weight_capacity',
         'max_volume_capacity',
+        'is_count_frozen',
+        'frozen_by_cycle_count_id',
+        'frozen_at',
         'location_is_active',
         'location_created_by',
         'location_updated_by',
@@ -47,6 +50,8 @@ class WarehouseLocation extends Model
         'is_pickable' => 'boolean',
         'is_receipt_allowed' => 'boolean',
         'is_quarantine' => 'boolean',
+        'is_count_frozen' => 'boolean',
+        'frozen_at' => 'datetime',
         'location_is_active' => 'boolean',
     ];
 

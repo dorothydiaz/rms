@@ -1,0 +1,164 @@
+1. Dashboard & Analytics Tab
+The command center for inventory managers to see real-time stock health and operational bottlenecks.
+Module 1.1: Executive Overview
+Real-Time Valuation KPI: Live total financial value of current stock on hand across all warehouses.
+Inventory Turnover Ratio: Metrics showing how fast stock is sold or consumed over a period.
+Out-of-Stock / Low-Stock Alerts: Immediate visual warnings for items breaching their reorder points.
+Module 1.2: Operational Action Board
+Pending Receipts, Shipments & Requests: Quick view of overdue supplier deliveries, delayed customer shipments, and pending inter-branch stock requests.
+Expiring Stock Widget: Alerts for perishable batches/lots nearing their expiration date (FEFO - First Expired, First Out).
+2. Catalog & Item Master Tab
+The foundation of the inventory system where all products, raw materials, lifecycle states, and stock buckets are defined.
+Module 2.1: Products / Item Master
+Multi-Type Item Support: Classify items as Raw Materials, Work-in-Progress (WIP), Finished Goods, Consumables, or Non-Stock/Service items.
+Item Lifecycle Status Engine: Never delete an item with history. Set statuses to:
+Active: Normal operations.
+Blocked / On-Hold: Temporarily freeze purchasing, sales, or movements independently.
+Discontinued / Phase-Out: Block purchasing/manufacturing, but allow Sales to sell off remaining stock.
+Obsolete / Archived: Zero stock remaining; hidden from operational dropdowns but preserved for ledger history.
+Stock Status Separation & ATP (Available-to-Promise): Track and display distinct real-time quantity buckets per item and per warehouse:
+Physical On-Hand: Total physical units inside the warehouse.
+Quarantined / Non-Nettable: Stock locked in QC hold, damaged bins, or expired.
+Reserved / Allocated: Stock committed to confirmed Sales Orders, Production, or Branch Transfers.
+Available (Nettable): 
+On-Hand
+−
+Quarantined
+−
+Reserved
+On-Hand−Quarantined−Reserved
+ (Ready to pick right now).
+In-Transit & On-Order: Stock currently moving between branches or on open Supplier POs.
+Available-to-Promise (ATP): 
+Available
++
+Incoming Supply
+−
+Future Demand
+Available+Incoming Supply−Future Demand
+ (What Sales can safely promise to customers).
+Product Variants & Matrices: Manage a single item with multiple attributes (e.g., Size, Color).
+Barcode & RFID Mapping: Assign multiple barcodes (UPC, EAN, internal SKU) to a single item.
+GL Account Mapping: Link items to specific General Ledger accounts (Inventory Asset, COGS, Sales Revenue, Price Variance, Scrap Expense).
+Module 2.2: Categories & Attributes
+Hierarchical Categorization: Parent-child category trees for organized reporting.
+Default Valuation by Category: Set default accounting valuation methods (FIFO, Weighted Average, Standard Cost) at the category level.
+Module 2.3: Units of Measure (UoM)
+Multi-UoM Conversion: Buy in Pallets, store in Boxes, and sell/consume in Pieces with strict automatic conversion ratios.
+Module 2.4: Bill of Materials (BoM) / Kitting
+Product Bundling/Kits: Group multiple items to be sold as a single package while deducting individual component stock upon sale.
+Multi-Level BoM: Define sub-assemblies and raw materials required to manufacture a finished good.
+3. Warehouse & Locations Tab
+Defines the physical and logical structure of where inventory is stored.
+Module 3.1: Multi-Warehouse Management
+Virtual & Physical Warehouses: Create physical branches/warehouses, virtual In-Transit locations, Quarantine zones, Scrap locations, and Consignment locations.
+Operating Hours & Capacities: Define warehouse constraints and linked shipping addresses.
+Module 3.2: Zones, Bins & Racks
+Granular Bin Location: Track stock down to the exact Aisle 
+→
+→
+ Rack 
+→
+→
+ Shelf 
+→
+→
+ Bin.
+Putaway Rules: Automated logic directing staff where to store incoming items (e.g., "Route Frozen Goods to Cold Zone C").
+Capacity Restrictions: Restrict bins by weight, volume, or hazard class.
+4. Inventory Operations (Movements) Tab
+Manages day-to-day physical movements. Every transaction in this tab is governed by the Document State Engine.
+Core Rule: Document State & Numbering Engine (Applies to all Movement Modules)
+Strict Document Lifecycle (Draft 
+→
+→
+ Posted 
+→
+→
+ Cancelled / Reversed):
+Draft / Submitted: Editable, holds temporary numbering, has zero impact on the Stock Ledger or Accounting GL.
+Posted: Assigns a permanent sequential Document Number (e.g., GRN-2026-00105), writes permanently to the Immutable Stock Ledger, and posts financial journal entries.
+Cancelled / Reversed: Drafts can be cancelled/voided. Posted documents can never be edited or deleted—reversing a posted document automatically generates and posts an offsetting reversal document (REV-GRN-2026-00105) to undo the quantity and cost impact.
+Module 4.1: Inbound / Receiving (GRN - Goods Receipt Note)
+3-Way Matching Integration: Match the Purchase Order (PO), the Physical Receipt (GRN), and the Vendor Invoice.
+Quality Control (QC) Hold: Route received items into a Quarantine status/location until inspected and approved.
+Backorder Handling: Automatically split receipts and track open balances when a vendor delivers partial quantities.
+Module 4.2: Outbound / Fulfillment (Pick, Pack, Ship)
+Wave & Batch Picking: Group multiple orders together to optimize a warehouse picker’s walking path.
+Hard & Soft Reservations: Lock available stock for high-priority orders so it cannot be taken by other orders.
+Carrier & Waybill Integration: Generate packing slips, shipping labels, and tracking numbers from the packing screen.
+Module 4.3: Inter-Branch Stock Requests (Internal Requisitions)
+Stock Transfer Request (STR): Allow Branch B to formally request stock from a Central Warehouse or Branch A with required delivery dates.
+Approval & Allocation Queue: Central Warehouse managers review incoming branch requests, approve, reject, or partially allocate stock if supply is tight.
+Auto-Convert to Purchase Order: If Central Warehouse lacks the stock to fulfill a branch request, convert the deficit directly into a external Supplier PR/PO.
+Module 4.4: Internal Transfers (Execution)
+Two-Step Handshake & In-Transit Tracking:
+Ship/Issue: Source branch posts the outbound transfer 
+→
+→
+ stock leaves Source "On-Hand" and enters virtual "In-Transit" stock.
+Receive: Destination branch physically counts the arrival and posts the receipt 
+→
+→
+ stock leaves "In-Transit" and enters Destination "On-Hand".
+In-Transit Variance Handling: Flag missing or damaged items during transit into a discrepancy queue for investigation and write-off approval.
+Module 4.5: Returns Management (RMA)
+Customer Returns (RMA): Receive returned items into Quarantine, inspect, and choose to Restock, Repair, or Scrap (linking directly to a Sales Credit Note).
+Vendor Returns: Return defective stock to suppliers, deducting inventory and linking to an Accounting Debit Note.
+5. Stock Control & Auditing Tab
+Ensures that the digital quantities and values in the ERP match physical reality.
+Module 5.1: Stock Adjustments & Scrap
+Reason Code Enforcement: Require users to select a reason (e.g., Damaged, Stolen, Expired, Count Variance) which maps to a specific GL expense account.
+Value-Based Approval Workflows: Require manager/finance sign-off if a stock adjustment exceeds a specific monetary threshold before it can be Posted.
+Module 5.2: Cycle Counting & Physical Inventory
+ABC Classification Counting: Schedule high-value/fast-moving items ("A" items) to be counted monthly, and low-value ("C" items) yearly.
+Blind Counts: Hide the "expected system quantity" on mobile count sheets, forcing staff to physically count the bin.
+Freeze Inventory & Auto-Variance Posting: Lock bin movements during an audit and automatically generate a Posted Stock Adjustment for any count differences upon approval.
+Module 5.3: Traceability (Lots & Serial Numbers)
+End-to-End Recall Tracking: Track a Serial Number (1 unique unit) or Lot/Batch Number (group of units) from Supplier PO 
+→
+→
+ Production/Transfer 
+→
+→
+ Customer Delivery.
+Expiry Date Enforcement: Automatically block expired lots from being allocated or picked for sales or branch transfers.
+6. Replenishment & Planning Tab
+Automates procurement and prevents both stockouts and overstocking.
+Module 6.1: Reordering Rules (Min/Max)
+Automated PR/PO/Transfer Generation: When branch or warehouse Available/ATP stock hits the Minimum level, automatically generate a draft Supplier PO or an Inter-Branch Stock Request to bring stock back to the Maximum level.
+Safety Stock Calculation: Buffer stock calculations based on supplier or central warehouse lead-time variability.
+Module 6.2: Supplier Lead Times & Price Lists
+Multi-Vendor Ranking: Assign primary and secondary vendors to an item, tracking Minimum Order Quantities (MOQ), lead times, and tiered pricing.
+Module 6.3: Demand Forecasting / MRP
+Historical Consumption Analysis: Suggest seasonal reorder quantities and raw material requirements based on historical sales and production trends.
+7. Valuation, Ledger & Reports Tab
+Bridges the warehouse floor and Finance through an unbreakable audit trail.
+Module 7.1: Immutable Stock Ledger & Costing Engine
+Append-Only Immutable Stock Ledger: Every stock movement is a permanent, uneditable INSERT row recording Timestamp, Posting Date, Document No., Item, From/To Location, Lot/Serial, Quantity (
+±
+±
+), Unit Cost, and Total Value. Balances are calculated from ledger entries—never by overwriting a number in a table. Mistakes are strictly fixed via posted reversal entries.
+Cost Layer Tracking: Maintain exact cost queues for FIFO or running calculations for Weighted Average so historical reversals pull the exact cost layer from the original movement.
+Perpetual Valuation Integration: Automatically generate balanced Debit/Credit General Ledger journal entries upon every Posted inventory document.
+Landed Cost Allocation: Distribute freight, customs duties, and insurance costs proportionally (by weight, volume, or value) into the actual unit cost of received items, even if the freight bill arrives weeks after the goods.
+Module 7.2: Analytical & Financial Reports
+Stock Card / Stock Ledger Report: A bank-statement-style chronological history for any item showing every single in/out movement, document reference, user, running quantity, and running financial value.
+Historical Point-in-Time Valuation Report: Because the ledger is immutable, run a report asking: "What was our exact stock quantity and financial value across all branches on December 31st at 11:59 PM?" and match it to the penny against the GL Balance Sheet.
+Inventory Aging & Dead Stock Report: Identify slow-moving and obsolete stock (e.g., sitting for >90, >180, >365 days).
+8. Settings, Policies & Migration Tab
+System configuration, movement engine rules, data cutover tools, and hardware pairing.
+Module 8.1: Inventory Engine Policies (Negative Stock Policy)
+Granular Negative Stock Rules: Configure whether the system blocks or allows shipments when Available On-Hand is zero. Configurable globally, per warehouse, per bin, or per item category (e.g., strictly Block for Lot/Serial items; optionally Allow for bulk items where data entry lags physical shipping).
+Negative Stock Costing & Auto-Revaluation: If negative stock is allowed and an item drops to -5, define the fallback cost used for COGS (e.g., Last Purchase Cost or Current Average). When the delayed Goods Receipt is finally posted at a different actual price, the engine automatically posts a cost-variance revaluation entry to true-up the ledger.
+Accounting Period Lock: Prevent warehouse users from backdating any inventory transaction into a financial month/period that Accounting has already locked.
+Module 8.2: Data Migration & Go-Live Tools (Opening Stock & Bulk Import)
+Master Data CSV / Excel Import Engine: Validated bulk import templates with error-checking for Item Master, Categories, UoMs, Warehouses/Bins, BoMs, and Vendor Price Lists.
+Opening Stock Cutover Tool: Bulk upload initial go-live balances (Item + Warehouse + Bin + Lot/Serial + Expiry + Quantity + Historical Unit Cost).
+Opening Balance GL Offset: Posting the Opening Stock batch writes the baseline entries into the Immutable Stock Ledger and posts the financial offset to an Inventory Opening Balance / Migration Clearing GL account for Finance sign-off.
+Module 8.3: Roles, Permissions & Workflows
+Segregation of Duties (SoD): Ensure the user who creates a PO or Stock Request cannot be the same user who approves it or posts the Stock Adjustment.
+Branch / Warehouse Access Control: Restrict users so they can only view stock, request transfers, or post documents within their assigned branch.
+Module 8.4: Hardware & Mobile WMS
+Handheld Scanner UI: A fast, high-contrast mobile interface for rugged Android/iOS barcode scanners to execute Receiving, Putaway, Picking, Cycle Counts, and Transfers on the floor.
+ZPL / Label Printer Setup: Native barcode sticker templates to automatically print item, lot, and bin labels upon receiving goods.

@@ -29,6 +29,13 @@ class GoodsReceiptItem extends Model
         'lot_number',
         'expiry_date',
         'notes',
+        'putaway_location_id',
+        'putaway_location_code',
+        'putaway_rule_id',
+        'allocated_landed_cost',
+        'effective_landed_unit_cost',
+        'weight_kg',
+        'volume_cbm',
     ];
 
     protected $casts = [
@@ -39,6 +46,10 @@ class GoodsReceiptItem extends Model
         'base_qty' => 'decimal:4',
         'unit_cost' => 'decimal:2',
         'total_cost' => 'decimal:2',
+        'allocated_landed_cost' => 'decimal:2',
+        'effective_landed_unit_cost' => 'decimal:4',
+        'weight_kg' => 'decimal:4',
+        'volume_cbm' => 'decimal:4',
         'expiry_date' => 'date',
     ];
 
@@ -50,5 +61,10 @@ class GoodsReceiptItem extends Model
     public function poItem(): BelongsTo
     {
         return $this->belongsTo(PurchaseOrderItem::class, 'purchase_order_item_id');
+    }
+
+    public function putawayRule(): BelongsTo
+    {
+        return $this->belongsTo(PutawayRule::class, 'putaway_rule_id');
     }
 }

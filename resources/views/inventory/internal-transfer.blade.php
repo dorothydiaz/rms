@@ -23,6 +23,8 @@
             cancelTransfer: @json(route('inventory.api.cancel-transfer')),
             settlementMatrix: @json(route('inventory.api.transfer-settlement-matrix')),
             settleTransfers: @json(route('inventory.api.transfer-settle')),
+            transferDeficits: @json(route('inventory.api.internal-transfer.deficits', ['id' => '__ID__'])),
+            convertDeficitPo: @json(route('inventory.api.internal-transfer.convert-deficit-po', ['id' => '__ID__'])),
         },
         user: {
             name: @json(auth()->user()->full_name ?? auth()->user()->name ?? auth()->user()->username ?? 'Branch Supervisor'),
@@ -303,6 +305,12 @@
                     <i class="ph ph-truck" aria-hidden="true"></i>
                     <span class="trf-top-btn-sep" aria-hidden="true"></span>
                     <span>Approve &amp; Dispatch Now</span>
+                </button>
+
+                <button type="button" class="trf-top-action-btn is-secondary-purple" id="btnTrfConvertDeficitPo" onclick="convertCurrentTransferDeficitToPo()" title="Convert stock transfer shortages into a Draft Purchase Order">
+                    <i class="ph ph-shopping-cart-simple" aria-hidden="true"></i>
+                    <span class="trf-top-btn-sep" aria-hidden="true"></span>
+                    <span>Convert Deficit to PO</span>
                 </button>
 
                 <button type="button" class="trf-top-action-btn is-primary" id="btnTrfPrimaryAction" onclick="handlePrimaryWorkbenchAction()" title="Execute primary step action (F10)">
@@ -649,3 +657,48 @@
 
 </div>
 @endsection
+
+@push('scripts')
+<script>
+window.convertCurrentTransferDeficitToPo = async function () {
+    const cfg = window.InternalTransferConfig || {};
+    const activeId = window.InternalTransferStore?.activeDocument?.id
+        || window.activeTransferId
+        || document.getElementById('trfActiveDocId')?.value
+        || prompt('Enter Stock Transfer ID to convert shortages into a Draft PO:');
+    if (!activeId) return;
+
+    const btn = document.getElementById('btnTrfConvertDeficitPo');
+    if (btn) btn.disabled = true;
+    try {
+        const url = (cfg.routes?.convertDeficitPo || '').replace('__ID__', String(activeId));
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': cfg.data?.csrfToken || '',
+            },
+            body: JSON.stringify({}),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) {
+            throw new Error(json.message || 'Unable to convert transfer deficit to PO.');
+        }
+        if (typeof window.showTransferToast === 'function') {
+            window.showTransferToast(json.message || 'Draft PO created.', 'success');
+        } else {
+            alert(json.message || 'Draft PO created.');
+        }
+    } catch (err) {
+        if (typeof window.showTransferToast === 'function') {
+            window.showTransferToast(err.message, 'error');
+        } else {
+            alert(err.message);
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+};
+</script>
+@endpush

@@ -1545,6 +1545,7 @@ window.deleteMovementType = async function(id, closeDrawer = false) {
 // Bootstrap on DOMContentLoaded (or immediately if already parsed)
 function initMsfModule() {
     hydrateMsfState();
+    hydratePolicyState();
     window.addEventListener('resize', syncMsfHeaderOffset);
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
@@ -1552,9 +1553,226 @@ function initMsfModule() {
             if (drawer && drawer.classList.contains('is-open')) {
                 closeMovementTypeModal();
             }
+            closePolicyOverrideModal();
         }
     });
 }
+
+// =========================================================================
+// PHASE 1: INVENTORY ENGINE POLICIES, COST LAYERS & PERIOD LOCK CONTROLLER
+// =========================================================================
+window.switchMsfTopTab = function(tab) {
+    const isPol = tab === 'policies';
+    const routesPane = document.getElementById('msfTopPaneRoutes');
+    const polPane = document.getElementById('msfTopPanePolicies');
+    const btnRoutes = document.getElementById('btnMsfTopTabRoutes');
+    const btnPol = document.getElementById('btnMsfTopTabPolicies');
+    if (routesPane) routesPane.style.display = isPol ? 'none' : '';
+    if (polPane) polPane.style.display = isPol ? '' : 'none';
+    if (btnRoutes) btnRoutes.classList.toggle('active', !isPol);
+    if (btnPol) btnPol.classList.toggle('active', isPol);
+};
+
+function hydratePolicyState() {
+    const cfg = window.MovementFlowsConfig || {};
+    window.MsfPolicyStore = {
+        policies: Array.isArray(cfg.initialPolicies) ? cfg.initialPolicies : [],
+        effective: cfg.initialEffectivePolicy || {},
+        fiscalPeriods: Array.isArray(cfg.initialFiscalPeriods) ? cfg.initialFiscalPeriods : [],
+        reversals: Array.isArray(cfg.initialReversals) ? cfg.initialReversals : [],
+        costLayerSummary: cfg.initialCostLayerSummary || {},
+    };
+    renderPoliciesPanel();
+}
+
+function renderPoliciesPanel() {
+    const st = window.MsfPolicyStore || {};
+    const eff = st.effective || {};
+    const summary = st.costLayerSummary || {};
+    const periods = st.fiscalPeriods || [];
+    const reversals = st.reversals || [];
+    const policies = st.policies || [];
+
+    const setEl = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    setEl('polKpiValuation', eff.default_valuation_method || 'WEIGHTED_AVERAGE');
+    setEl('polKpiCostLayers', `${summary.open_layers ?? 0} open cost layers (₱${Number(summary.total_layer_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })})`);
+    setEl('polKpiNegative', eff.allow_negative_stock ? 'ALLOW (NON-LOT)' : 'STRICT BLOCK');
+    setEl('polKpiDeficits', `${summary.open_deficits ?? 0} open negative deficit layers`);
+    setEl('polKpiGlMode', eff.gl_posting_mode || 'AUTO_POST');
+    const lockedCount = periods.filter(p => String(p.status).toUpperCase() !== 'OPEN').length;
+    setEl('polKpiPeriodCount', `${periods.length} period(s) (${lockedCount} locked)`);
+
+    const setVal = (id, v) => { const e = document.getElementById(id); if (e && v !== undefined && v !== null) e.value = String(v); };
+    setVal('polDefaultValuation', eff.default_valuation_method || 'WEIGHTED_AVERAGE');
+    setVal('polGlMode', eff.gl_posting_mode || 'AUTO_POST');
+    setVal('polAllowNegative', eff.allow_negative_stock ? '1' : '0');
+    setVal('polBlockLotSerial', eff.block_lot_serial_negative === false ? '0' : '1');
+    setVal('polFallbackCost', eff.negative_fallback_cost_mode || 'WEIGHTED_AVG');
+    setVal('polAdjThreshold', eff.adjustment_approval_threshold ?? 5000);
+    const lockChk = document.getElementById('polEnforcePeriodLock');
+    if (lockChk) lockChk.checked = eff.enforce_period_lock !== false;
+
+    const ovrTbody = document.getElementById('msfPolicyOverridesTbody');
+    if (ovrTbody) {
+        const overrides = policies.filter(p => String(p.scope_type).toUpperCase() !== 'GLOBAL');
+        if (overrides.length === 0) {
+            ovrTbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px;">No Warehouse, Bin, or Category overrides configured. Global defaults apply everywhere.</td></tr>';
+        } else {
+            ovrTbody.innerHTML = overrides.map(p => `
+                <tr>
+                    <td><span class="msf-kind-indicator transfer">${escapeHtml(p.scope_type)}</span></td>
+                    <td><strong>${escapeHtml(p.scope_label || p.scope_id)}</strong></td>
+                    <td>${p.allow_negative_stock ? 'Allow (Non-Lot)' : 'Strict Block'}</td>
+                    <td>${escapeHtml(p.negative_fallback_cost_mode)}</td>
+                    <td>${escapeHtml(p.default_valuation_method)}</td>
+                    <td style="text-align:right;">
+                        <button type="button" class="msf-btn msf-btn-danger-outline msf-btn-sm" onclick="deleteScopedPolicyOverride(${Number(p.id)})">
+                            <i class="ph ph-trash" aria-hidden="true"></i>
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+    }
+
+    const fpTbody = document.getElementById('msfFiscalPeriodsTbody');
+    if (fpTbody) {
+        fpTbody.innerHTML = periods.length === 0
+            ? '<tr><td colspan="3" style="text-align:center;color:#64748b;padding:16px;">No fiscal periods configured yet.</td></tr>'
+            : periods.slice(0, 12).map(p => `
+                <tr>
+                    <td><strong>${escapeHtml(p.period_name || p.period_code)}</strong></td>
+                    <td style="font-family:ui-monospace,monospace;">${escapeHtml(p.start_date)} &rarr; ${escapeHtml(p.end_date)}</td>
+                    <td><span class="msf-status-pill ${String(p.status).toUpperCase() === 'OPEN' ? 'active' : ''}">${escapeHtml(p.status)}</span></td>
+                </tr>
+            `).join('');
+    }
+
+    const revTbody = document.getElementById('msfReversalsTbody');
+    if (revTbody) {
+        revTbody.innerHTML = reversals.length === 0
+            ? '<tr><td colspan="4" style="text-align:center;color:#64748b;padding:16px;">No REV-* document reversals posted yet.</td></tr>'
+            : reversals.slice(0, 12).map(r => `
+                <tr>
+                    <td style="font-family:ui-monospace,monospace;font-weight:700;">${escapeHtml(r.reversal_doc_no)}</td>
+                    <td style="font-family:ui-monospace,monospace;">${escapeHtml(r.original_doc_no)}</td>
+                    <td style="font-family:ui-monospace,monospace;">₱${Number(r.total_value_reversed || 0).toFixed(2)}</td>
+                    <td>${escapeHtml(r.reversal_reason)}</td>
+                </tr>
+            `).join('');
+    }
+}
+
+window.saveGlobalInventoryPolicy = async function() {
+    const cfg = window.MovementFlowsConfig || {};
+    const payload = {
+        scope_type: 'GLOBAL',
+        scope_id: null,
+        scope_label: 'Global Company Default',
+        default_valuation_method: document.getElementById('polDefaultValuation')?.value || 'WEIGHTED_AVERAGE',
+        gl_posting_mode: document.getElementById('polGlMode')?.value || 'AUTO_POST',
+        allow_negative_stock: document.getElementById('polAllowNegative')?.value === '1',
+        block_lot_serial_negative: document.getElementById('polBlockLotSerial')?.value !== '0',
+        negative_fallback_cost_mode: document.getElementById('polFallbackCost')?.value || 'WEIGHTED_AVG',
+        adjustment_approval_threshold: Number(document.getElementById('polAdjThreshold')?.value || 5000),
+        enforce_period_lock: Boolean(document.getElementById('polEnforcePeriodLock')?.checked),
+    };
+    try {
+        const res = await fetch(cfg.routes?.policiesSave, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': cfg.csrfToken || '' },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Save failed');
+        window.MsfPolicyStore.policies = data.policies || [];
+        window.MsfPolicyStore.effective = data.effective || {};
+        renderPoliciesPanel();
+        showMsfToast(data.message || 'Global policy updated.');
+    } catch (err) {
+        showMsfToast(err.message || 'Error saving policy', 'warning');
+    }
+};
+
+window.openPolicyOverrideModal = function() {
+    refreshOverrideScopeTargets();
+    const m = document.getElementById('msfPolicyOverrideModal');
+    if (m) m.hidden = false;
+};
+
+window.closePolicyOverrideModal = function() {
+    const m = document.getElementById('msfPolicyOverrideModal');
+    if (m) m.hidden = true;
+};
+
+window.refreshOverrideScopeTargets = function() {
+    const type = document.getElementById('ovrScopeType')?.value || 'CATEGORY';
+    const sel = document.getElementById('ovrScopeTarget');
+    if (!sel) return;
+    if (type === 'WAREHOUSE') {
+        const whs = window.MsfStore.warehouses || [];
+        sel.innerHTML = whs.map(w => `<option value="${escapeHtml(w.id || w.warehouse_id)}">${escapeHtml(w.name || w.warehouse_name)}</option>`).join('') || '<option value="WH-MAIN">Main Warehouse</option>';
+    } else if (type === 'BIN') {
+        const areas = window.MsfStore.storageAreas || [];
+        sel.innerHTML = areas.map(a => `<option value="${escapeHtml(a.id || a.location_id)}">${escapeHtml(a.name || a.location_name)}</option>`).join('') || '<option value="BIN-01">Default Bin</option>';
+    } else {
+        const cats = window.MsfStore.categories || [];
+        sel.innerHTML = cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('') || '<option value="Uncategorized">Uncategorized</option>';
+    }
+};
+
+window.submitScopedPolicyOverride = async function(e) {
+    if (e) e.preventDefault();
+    const cfg = window.MovementFlowsConfig || {};
+    const targetEl = document.getElementById('ovrScopeTarget');
+    const payload = {
+        scope_type: document.getElementById('ovrScopeType')?.value || 'CATEGORY',
+        scope_id: targetEl?.value || '',
+        scope_label: targetEl?.options?.[targetEl.selectedIndex]?.text || targetEl?.value || '',
+        allow_negative_stock: document.getElementById('ovrAllowNegative')?.value === '1',
+        block_lot_serial_negative: document.getElementById('polBlockLotSerial')?.value !== '0',
+        negative_fallback_cost_mode: document.getElementById('polFallbackCost')?.value || 'WEIGHTED_AVG',
+        default_valuation_method: document.getElementById('ovrValuation')?.value || 'WEIGHTED_AVERAGE',
+        gl_posting_mode: document.getElementById('polGlMode')?.value || 'AUTO_POST',
+        enforce_period_lock: Boolean(document.getElementById('polEnforcePeriodLock')?.checked),
+        adjustment_approval_threshold: Number(document.getElementById('polAdjThreshold')?.value || 5000),
+    };
+    try {
+        const res = await fetch(cfg.routes?.policiesSave, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': cfg.csrfToken || '' },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Save failed');
+        window.MsfPolicyStore.policies = data.policies || [];
+        window.MsfPolicyStore.effective = data.effective || {};
+        closePolicyOverrideModal();
+        renderPoliciesPanel();
+        showMsfToast(data.message || 'Override saved.');
+    } catch (err) {
+        showMsfToast(err.message || 'Error saving override', 'warning');
+    }
+};
+
+window.deleteScopedPolicyOverride = async function(id) {
+    const cfg = window.MovementFlowsConfig || {};
+    const url = (cfg.routes?.policiesDelete || '').replace('__ID__', encodeURIComponent(id));
+    try {
+        const res = await fetch(url, {
+            method: 'DELETE',
+            headers: { Accept: 'application/json', 'X-CSRF-TOKEN': cfg.csrfToken || '' },
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Delete failed');
+        window.MsfPolicyStore.policies = data.policies || [];
+        window.MsfPolicyStore.effective = data.effective || {};
+        renderPoliciesPanel();
+        showMsfToast('Policy override removed.');
+    } catch (err) {
+        showMsfToast(err.message || 'Error deleting override', 'warning');
+    }
+};
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initMsfModule);

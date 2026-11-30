@@ -497,6 +497,10 @@ class ManufacturingService
 
             $touchedItemIds = [];
             if (in_array($requestedStatus, ['COMPLETED', 'QC_HOLD'], true)) {
+                $branchCtx = app(CompanyBranchContext::class);
+                $activeBranch = $branchCtx->getActiveBranch();
+                $companyId = $activeBranch?->company_id !== null ? (int) $activeBranch->company_id : null;
+                app(InventoryPolicyService::class)->assertOpenAccountingPeriod($companyId, $productionDate);
                 $this->deductOrderComponentsFromStock($order->fresh('items.rawItem'), $performedBy);
             }
             if ($requestedStatus === 'COMPLETED') {

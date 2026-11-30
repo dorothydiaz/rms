@@ -310,7 +310,10 @@
 
             const minStock = item.min_stock || 10;
             const maxStock = item.max_stock || 50;
-            const atp = Math.max(0, onHand + inboundQty);
+            const quarantinedQty = Number(item.quarantined_qty || 0);
+            const reservedQty = Number(item.reserved_qty || 0);
+            const availQty = item.available_qty !== undefined ? Number(item.available_qty) : Math.max(0, onHand - quarantinedQty - reservedQty);
+            const atp = item.atp_qty !== undefined ? Number(item.atp_qty) : Math.max(0, availQty + inboundQty);
 
             let statusClass = 'is-healthy';
             let statusLabel = 'In Stock';
@@ -361,6 +364,7 @@
                     <td class="text-right">
                         <div class="stk-qty-cell">
                             <div class="stk-qty-val">${formatNumber(onHand, 2)} <span class="stk-qty-unit">${escapeHtml(item.uom)}</span></div>
+                            <div class="stk-atp-sub" style="font-size:10.5px;color:#475569;font-variant-numeric:tabular-nums;">Avail: <strong>${formatNumber(availQty, 2)}</strong>${quarantinedQty > 0 ? ` &bull; QC Hold: ${formatNumber(quarantinedQty, 2)}` : ''}${reservedQty > 0 ? ` &bull; Rsv: ${formatNumber(reservedQty, 2)}` : ''}</div>
                             <div class="stk-stock-tag ${statusClass}">
                                 <span class="stk-dot"></span>
                                 <span>${statusLabel}</span>

@@ -238,6 +238,19 @@
             supplier: p.supplier || '',
             allergens: Array.isArray(p.allergens) ? p.allergens : [],
             variants: Array.isArray(p.variants) ? p.variants : [],
+            inventoryClass: p.inventory_class || 'FINISHED_GOOD',
+            lifecycleStatus: p.lifecycle_status || 'ACTIVE',
+            blockPurchasing: Boolean(p.block_purchasing),
+            blockSales: Boolean(p.block_sales),
+            blockMovements: Boolean(p.block_movements),
+            glInventoryAccountId: p.gl_inventory_account_id || '',
+            glCogsAccountId: p.gl_cogs_account_id || '',
+            glRevenueAccountId: p.gl_revenue_account_id || '',
+            glVarianceAccountId: p.gl_variance_account_id || '',
+            glScrapAccountId: p.gl_scrap_account_id || '',
+            barcodes: Array.isArray(p.barcodes) ? p.barcodes : [],
+            uomOverrides: Array.isArray(p.uom_overrides) ? p.uom_overrides : [],
+            stockBuckets: p.stock_buckets || null,
             isActive: p.is_active !== false,
             trackStock: p.track_stock !== false,
             trackPhysicalStock: p.track_stock !== false,
@@ -248,6 +261,13 @@
             canBePurchased: p.can_be_purchased !== false,
             reorderPoint: Number(p.min_stock || 0),
             targetStock: Number(p.target_stock || p.max_stock || 0),
+            safetyStock: Number(p.safety_stock ?? 5),
+            leadTimeDays: Number(p.lead_time_days ?? 3),
+            reorderMoq: Number(p.reorder_moq ?? 10),
+            reorderStrategy: p.reorder_strategy || 'min_max',
+            reorderActionRoute: p.reorder_action_route || 'purchase_order',
+            reorderAutoDraft: Boolean(p.reorder_auto_draft),
+            reorderingRule: p.reordering_rule || null,
             storageLocation: p.storage_location || 'Main Storage / Dry Warehouse',
             branches: Array.isArray(p.branches) ? p.branches : [],
             ledger: Array.isArray(p.ledger) ? p.ledger : []
@@ -498,6 +518,14 @@
     const formTrackStock = document.getElementById('formTrackStock');
     const formReorderPoint = document.getElementById('formReorderPoint');
     const formTargetStock = document.getElementById('formTargetStock');
+    const formSafetyStock = document.getElementById('formSafetyStock');
+    const formLeadTimeDays = document.getElementById('formLeadTimeDays');
+    let activeReorderConfig = {
+        strategy: 'min_max',
+        moq: 10,
+        actionRoute: 'purchase_order',
+        autoDraft: false,
+    };
     const formCostPrice = document.getElementById('formCostPrice');
     const formSellingPrice = document.getElementById('formSellingPrice');
     const formProfitMargin = document.getElementById('formProfitMargin');
@@ -1586,6 +1614,7 @@
         const catDesc = document.getElementById('modalCategoryDesc').value.trim();
         const catIcon = document.getElementById('modalCategoryIcon').value.trim() || 'ph-tag';
         const catColor = document.getElementById('modalCategoryColor').value.trim() || 'purple';
+        const catValuation = document.getElementById('modalCategoryValuation')?.value || 'WEIGHTED_AVERAGE';
         const parentSelect = document.getElementById('modalCategoryParent');
         const parentName = (parentSelect && parentSelect.value.trim()) ? parentSelect.value.trim() : null;
         const originalName = document.getElementById('modalCategoryOriginalName').value;
@@ -1623,6 +1652,7 @@
                     icon: catIcon,
                     color: catColor,
                     description: catDesc,
+                    default_valuation_method: catValuation,
                 }),
             });
             const data = await resp.json();
@@ -2601,6 +2631,33 @@
         }
     };
 
+    function normalizeModalStrategyKey(raw) {
+        const s = String(raw || 'min_max').toLowerCase();
+        if (s === 'jit_back_to_back' || s === 'jit_order') return 'jit_order';
+        if (s === 'commissary_push') return 'commissary_push';
+        return 'min_max';
+    }
+
+    function normalizeModalRouteValue(raw) {
+        const s = String(raw || 'PO').toUpperCase();
+        if (s === 'TRF' || s === 'INTERNAL_TRANSFER') return 'TRF';
+        if (s === 'HYBRID') return 'HYBRID';
+        return 'PO';
+    }
+
+    function updateReorderModalSimulationPreview() {
+        const minV = parseFloat(document.getElementById('ruleMinStock')?.value || '0') || 0;
+        const maxV = parseFloat(document.getElementById('ruleMaxStock')?.value || '0') || 0;
+        const moqV = Math.max(1, parseFloat(document.getElementById('ruleMoq')?.value || '10') || 10);
+        const sampleOnHand = Math.max(0, Math.round(minV * 0.8));
+        const rawGap = Math.max(0, maxV - sampleOnHand);
+        const suggested = rawGap > 0 ? Math.ceil(rawGap / moqV) * moqV : moqV;
+        const banner = document.querySelector('#reorderRulesModal code');
+        if (banner) {
+            banner.innerHTML = `(${maxV} Max - ${sampleOnHand} Current) = ${rawGap} units &rarr; Rounded to MOQ ${moqV} = <strong>${suggested} units</strong>`;
+        }
+    }
+
     window.openReorderRulesModal = function() {
         const modal = document.getElementById('reorderRulesModal');
         if (!modal) return;
@@ -2613,8 +2670,26 @@
         const targetVal = document.getElementById('formTargetStock')?.value || 50;
         const minStockInput = document.getElementById('ruleMinStock');
         const maxStockInput = document.getElementById('ruleMaxStock');
-        if (minStockInput) minStockInput.value = reorderVal;
-        if (maxStockInput) maxStockInput.value = targetVal;
+        const moqInput = document.getElementById('ruleMoq');
+        const srcSelect = document.getElementById('rulePreferredSource');
+        const approvalSelect = document.getElementById('ruleApprovalMode');
+
+        if (minStockInput) {
+            minStockInput.value = reorderVal;
+            minStockInput.oninput = updateReorderModalSimulationPreview;
+        }
+        if (maxStockInput) {
+            maxStockInput.value = targetVal;
+            maxStockInput.oninput = updateReorderModalSimulationPreview;
+        }
+        if (moqInput) {
+            moqInput.value = activeReorderConfig.moq || 10;
+            moqInput.oninput = updateReorderModalSimulationPreview;
+        }
+        if (srcSelect) srcSelect.value = normalizeModalRouteValue(activeReorderConfig.actionRoute);
+        if (approvalSelect) approvalSelect.value = activeReorderConfig.autoDraft ? 'auto_submit' : 'draft';
+        window.selectReorderStrategy(normalizeModalStrategyKey(activeReorderConfig.strategy));
+        updateReorderModalSimulationPreview();
 
         modal.style.display = 'flex';
     };
@@ -2625,18 +2700,33 @@
     };
 
     window.selectReorderStrategy = function(strat) {
+        const key = normalizeModalStrategyKey(strat);
+        activeReorderConfig.strategy = key === 'jit_order' ? 'jit_back_to_back' : key;
         ['btnRuleMinMax', 'btnRuleCommissary', 'btnRuleJit'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.classList.remove('active');
         });
-        if (strat === 'min_max') document.getElementById('btnRuleMinMax')?.classList.add('active');
-        else if (strat === 'commissary_push') document.getElementById('btnRuleCommissary')?.classList.add('active');
-        else if (strat === 'jit_order') document.getElementById('btnRuleJit')?.classList.add('active');
+        if (key === 'min_max') document.getElementById('btnRuleMinMax')?.classList.add('active');
+        else if (key === 'commissary_push') document.getElementById('btnRuleCommissary')?.classList.add('active');
+        else if (key === 'jit_order') document.getElementById('btnRuleJit')?.classList.add('active');
     };
 
-    window.saveReorderRulesModal = function() {
-        const minVal = document.getElementById('ruleMinStock')?.value || 15;
-        const maxVal = document.getElementById('ruleMaxStock')?.value || 50;
+    window.saveReorderRulesModal = async function() {
+        const minVal = parseFloat(document.getElementById('ruleMinStock')?.value || '15') || 0;
+        const maxVal = parseFloat(document.getElementById('ruleMaxStock')?.value || '50') || 0;
+        const moqVal = Math.max(1, parseFloat(document.getElementById('ruleMoq')?.value || '10') || 10);
+        const routeVal = document.getElementById('rulePreferredSource')?.value || 'PO';
+        const approvalMode = document.getElementById('ruleApprovalMode')?.value || 'draft';
+
+        if (maxVal <= minVal) {
+            showToast('Max Target Par Stock must be greater than Min Reorder Trigger.');
+            return;
+        }
+
+        activeReorderConfig.moq = moqVal;
+        activeReorderConfig.actionRoute = routeVal === 'TRF' ? 'internal_transfer' : 'purchase_order';
+        activeReorderConfig.autoDraft = (approvalMode === 'auto_submit');
+
         if (formReorderPoint) formReorderPoint.value = minVal;
         if (formTargetStock) formTargetStock.value = maxVal;
 
@@ -2644,7 +2734,12 @@
         if (ruleDisp) ruleDisp.textContent = `${minVal} units`;
 
         window.closeReorderRulesModal();
-        showToast('Replenishment rule policy updated and saved to item.');
+
+        if (formId && formId.value) {
+            await saveProductChanges();
+        } else {
+            showToast('Replenishment rule policy applied. Save product to persist.');
+        }
     };
 
     function getMockLocationsForProduct(product) {
@@ -2913,6 +3008,11 @@
 
             formReorderPoint.value = 15;
             formTargetStock.value = 50;
+            if (formSafetyStock) formSafetyStock.value = 5;
+            if (formLeadTimeDays) formLeadTimeDays.value = 3;
+            activeReorderConfig = { strategy: 'min_max', moq: 10, actionRoute: 'purchase_order', autoDraft: false };
+            const syncBadge = document.getElementById('itemReorderRuleSyncBadge');
+            if (syncBadge) syncBadge.textContent = 'Auto PO & Transfer Ready';
             const ruleDisp = document.getElementById('ruleDisplayReorderPoint');
             if (ruleDisp) ruleDisp.textContent = '15 units';
 
@@ -2931,6 +3031,21 @@
             renderLedgerSubtablePage();
             renderSupplierPriceSection(null, true);
             renderPriceHistoryChart(parseFloat(formCostPrice.value) || 45, 120);
+            populateGovernanceTab({
+                inventoryClass: 'FINISHED_GOOD',
+                lifecycleStatus: 'ACTIVE',
+                blockPurchasing: false,
+                blockSales: false,
+                blockMovements: false,
+                glInventoryAccountId: '',
+                glCogsAccountId: '',
+                glRevenueAccountId: '',
+                glVarianceAccountId: '',
+                glScrapAccountId: '',
+                barcodes: [],
+                uomOverrides: [],
+                stockBuckets: null,
+            });
 
         } else {
             const product = window.AppStore.products.find(p => p.id === Number(idOrMode));
@@ -2979,8 +3094,22 @@
                 : [];
             window.renderProductVariantsEditor();
 
-            formReorderPoint.value = product.reorderPoint || 10;
-            formTargetStock.value = product.targetStock || 50;
+            formReorderPoint.value = product.reorderPoint ?? 10;
+            formTargetStock.value = product.targetStock ?? 50;
+            if (formSafetyStock) formSafetyStock.value = product.safetyStock ?? 5;
+            if (formLeadTimeDays) formLeadTimeDays.value = product.leadTimeDays ?? 3;
+            activeReorderConfig = {
+                strategy: product.reorderStrategy || 'min_max',
+                moq: Number(product.reorderMoq ?? 10),
+                actionRoute: product.reorderActionRoute || 'purchase_order',
+                autoDraft: Boolean(product.reorderAutoDraft),
+            };
+            const syncBadge = document.getElementById('itemReorderRuleSyncBadge');
+            if (syncBadge) {
+                syncBadge.textContent = product.reorderingRule?.rule_code
+                    ? `Synced: ${product.reorderingRule.rule_code}`
+                    : 'Auto PO & Transfer Ready';
+            }
             const ruleDisp = document.getElementById('ruleDisplayReorderPoint');
             if (ruleDisp) ruleDisp.textContent = `${formReorderPoint.value} units`;
 
@@ -2999,6 +3128,7 @@
             renderLedgerSubtablePage();
             renderSupplierPriceSection(product, false);
             renderPriceHistoryChart(product.costPrice, product.sellingPrice);
+            populateGovernanceTab(product);
         }
 
         // Switch to the inline Product Details workspace tab instead of opening a slide-out popup drawer
@@ -3430,6 +3560,13 @@
                     selling_price: updatedRecord.sellingPrice,
                     min_stock: updatedRecord.reorderPoint,
                     target_stock: updatedRecord.targetStock,
+                    safety_stock: formSafetyStock ? (Number(formSafetyStock.value) || 0) : 5,
+                    lead_time_days: formLeadTimeDays ? Math.max(0, parseInt(formLeadTimeDays.value, 10) || 3) : 3,
+                    reorder_moq: Math.max(1, Number(activeReorderConfig.moq) || 10),
+                    reorder_strategy: activeReorderConfig.strategy || 'min_max',
+                    reorder_action_route: activeReorderConfig.actionRoute || 'purchase_order',
+                    reorder_auto_draft: Boolean(activeReorderConfig.autoDraft),
+                    reorder_sync_rule: true,
                     tax_rate: updatedRecord.taxRate,
                     supplier: updatedRecord.supplier,
                     tracking_by: updatedRecord.trackingBy,
@@ -3441,6 +3578,18 @@
                     variants: updatedRecord.variants,
                     image_url: updatedRecord.imageUrl || null,
                     is_active: updatedRecord.isActive,
+                    inventory_class: document.getElementById('formInventoryClass')?.value || 'FINISHED_GOOD',
+                    lifecycle_status: document.getElementById('formLifecycleStatus')?.value || 'ACTIVE',
+                    block_purchasing: Boolean(document.getElementById('formBlockPurchasing')?.checked),
+                    block_sales: Boolean(document.getElementById('formBlockSales')?.checked),
+                    block_movements: Boolean(document.getElementById('formBlockMovements')?.checked),
+                    gl_inventory_account_id: document.getElementById('formGlInventory')?.value || null,
+                    gl_cogs_account_id: document.getElementById('formGlCogs')?.value || null,
+                    gl_revenue_account_id: document.getElementById('formGlRevenue')?.value || null,
+                    gl_variance_account_id: document.getElementById('formGlVariance')?.value || null,
+                    gl_scrap_account_id: document.getElementById('formGlScrap')?.value || null,
+                    barcodes: collectGovernanceBarcodes(),
+                    uom_overrides: collectGovernanceUomOverrides(),
                 }),
             });
             const data = await resp.json();
@@ -3452,6 +3601,12 @@
             const persisted = mapServerProductToClient(data.item);
             updatedRecord.id = persisted.id;
             const persistedId = persisted.id;
+            const syncBadge = document.getElementById('itemReorderRuleSyncBadge');
+            if (syncBadge) {
+                syncBadge.textContent = persisted.reorderingRule?.rule_code
+                    ? `Synced: ${persisted.reorderingRule.rule_code}`
+                    : 'Auto PO & Transfer Ready';
+            }
 
             const currentUser = {
                 name: 'John Abiguero',
@@ -3882,6 +4037,135 @@
     renderMasterList();
     renderCategorySettingsTab();
 
+
+    // Phase 2: Governance (Lifecycle, 6-Bucket ATP, Barcodes, UoM Overrides, GL Mapping)
+    let currentDrawerBarcodes = [];
+    let currentDrawerUomOverrides = [];
+
+    function populateGovernanceTab(product) {
+        const b = product.stockBuckets || {};
+        const setT = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = String(Number(v || 0)); };
+        setT('govBucketOnHand', b.physical_on_hand ?? product.currentStock ?? 0);
+        setT('govBucketQuarantined', b.quarantined_qty ?? 0);
+        setT('govBucketReserved', b.reserved_qty ?? 0);
+        setT('govBucketAvailable', b.available_qty ?? product.currentStock ?? 0);
+        setT('govBucketIncoming', (Number(b.in_transit_qty || 0) + Number(b.on_order_qty || 0)));
+        setT('govBucketAtp', b.atp_qty ?? product.currentStock ?? 0);
+
+        const setV = (id, v) => { const e = document.getElementById(id); if (e) e.value = v || ''; };
+        setV('formInventoryClass', product.inventoryClass || 'FINISHED_GOOD');
+        setV('formLifecycleStatus', product.lifecycleStatus || 'ACTIVE');
+        const bp = document.getElementById('formBlockPurchasing');
+        const bs = document.getElementById('formBlockSales');
+        const bm = document.getElementById('formBlockMovements');
+        if (bp) bp.checked = Boolean(product.blockPurchasing);
+        if (bs) bs.checked = Boolean(product.blockSales);
+        if (bm) bm.checked = Boolean(product.blockMovements);
+
+        setV('formGlInventory', product.glInventoryAccountId || '');
+        setV('formGlCogs', product.glCogsAccountId || '');
+        setV('formGlRevenue', product.glRevenueAccountId || '');
+        setV('formGlVariance', product.glVarianceAccountId || '');
+        setV('formGlScrap', product.glScrapAccountId || '');
+
+        currentDrawerBarcodes = Array.isArray(product.barcodes) ? product.barcodes.map(x => Object.assign({}, x)) : [];
+        currentDrawerUomOverrides = Array.isArray(product.uomOverrides) ? product.uomOverrides.map(x => Object.assign({}, x)) : [];
+        renderGovernanceBarcodes();
+        renderGovernanceUomOverrides();
+    }
+
+    window.toggleLifecycleBlockCheckboxes = function() {
+        const st = document.getElementById('formLifecycleStatus')?.value || 'ACTIVE';
+        const bp = document.getElementById('formBlockPurchasing');
+        const bs = document.getElementById('formBlockSales');
+        const bm = document.getElementById('formBlockMovements');
+        if (!bp || !bs || !bm) return;
+        if (st === 'ACTIVE') { bp.checked = false; bs.checked = false; bm.checked = false; }
+        if (st === 'DISCONTINUED') { bp.checked = true; bs.checked = false; bm.checked = false; }
+        if (st === 'OBSOLETE') { bp.checked = true; bs.checked = true; bm.checked = true; }
+    };
+
+    window.addGovernanceBarcodeRow = function() {
+        currentDrawerBarcodes.push({ barcode_value: '', barcode_type: 'EAN', uom_code: '' });
+        renderGovernanceBarcodes();
+    };
+
+    window.removeGovernanceBarcodeRow = function(idx) {
+        currentDrawerBarcodes.splice(idx, 1);
+        renderGovernanceBarcodes();
+    };
+
+    function renderGovernanceBarcodes() {
+        const box = document.getElementById('govBarcodesContainer');
+        if (!box) return;
+        if (currentDrawerBarcodes.length === 0) {
+            box.innerHTML = '<div style="font-size:12px;color:#64748b;">No secondary UPC/EAN/RFID aliases mapped yet. Click Add Barcode / RFID above.</div>';
+            return;
+        }
+        box.innerHTML = currentDrawerBarcodes.map((bc, idx) => `
+            <div style="display:grid;grid-template-columns:1.6fr 1fr 0.8fr auto;gap:8px;align-items:center;">
+                <input type="text" class="inv-form-input gov-bc-val" data-idx="${idx}" value="${escapeHtml(bc.barcode_value || '')}" placeholder="Scan or enter UPC / EAN / RFID">
+                <select class="inv-form-select gov-bc-type" data-idx="${idx}">
+                    <option value="EAN" ${bc.barcode_type === 'EAN' ? 'selected' : ''}>EAN-13</option>
+                    <option value="UPC" ${bc.barcode_type === 'UPC' ? 'selected' : ''}>UPC-A</option>
+                    <option value="INTERNAL" ${bc.barcode_type === 'INTERNAL' ? 'selected' : ''}>Internal SKU</option>
+                    <option value="RFID" ${bc.barcode_type === 'RFID' ? 'selected' : ''}>RFID Tag</option>
+                </select>
+                <input type="text" class="inv-form-input gov-bc-uom" data-idx="${idx}" value="${escapeHtml(bc.uom_code || '')}" placeholder="UOM (opt)">
+                <button type="button" class="inv-drawer-close-btn" onclick="removeGovernanceBarcodeRow(${idx})" aria-label="Remove barcode"><i class="ph ph-trash"></i></button>
+            </div>
+        `).join('');
+    }
+
+    function collectGovernanceBarcodes() {
+        const rows = [];
+        document.querySelectorAll('#govBarcodesContainer .gov-bc-val').forEach((el, idx) => {
+            const val = el.value.trim();
+            if (!val) return;
+            const type = document.querySelectorAll('#govBarcodesContainer .gov-bc-type')[idx]?.value || 'EAN';
+            const uom = document.querySelectorAll('#govBarcodesContainer .gov-bc-uom')[idx]?.value?.trim() || null;
+            rows.push({ barcode_value: val, barcode_type: type, uom_code: uom });
+        });
+        return rows;
+    }
+
+    window.addGovernanceUomOverrideRow = function() {
+        currentDrawerUomOverrides.push({ from_uom_code: '', conversion_rate: 1, to_uom_code: document.getElementById('formUnit')?.value || 'PCS' });
+        renderGovernanceUomOverrides();
+    };
+
+    window.removeGovernanceUomOverrideRow = function(idx) {
+        currentDrawerUomOverrides.splice(idx, 1);
+        renderGovernanceUomOverrides();
+    };
+
+    function renderGovernanceUomOverrides() {
+        const box = document.getElementById('govUomOverridesContainer');
+        if (!box) return;
+        if (currentDrawerUomOverrides.length === 0) {
+            box.innerHTML = '<div style="font-size:12px;color:#64748b;">Uses global UoM category ratios unless item-specific pack overrides are added here.</div>';
+            return;
+        }
+        box.innerHTML = currentDrawerUomOverrides.map((ov, idx) => `
+            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;">
+                <input type="text" class="inv-form-input gov-ov-from" data-idx="${idx}" value="${escapeHtml(ov.from_uom_code || '')}" placeholder="From UOM (e.g. BAG)">
+                <input type="number" step="0.0001" min="0.0001" class="inv-form-input gov-ov-rate" data-idx="${idx}" value="${Number(ov.conversion_rate || 1)}" placeholder="Rate to Base">
+                <button type="button" class="inv-drawer-close-btn" onclick="removeGovernanceUomOverrideRow(${idx})" aria-label="Remove override"><i class="ph ph-trash"></i></button>
+            </div>
+        `).join('');
+    }
+
+    function collectGovernanceUomOverrides() {
+        const baseUom = (document.getElementById('formUnit')?.value || 'PCS').toUpperCase();
+        const rows = [];
+        document.querySelectorAll('#govUomOverridesContainer .gov-ov-from').forEach((el, idx) => {
+            const from = el.value.trim().toUpperCase();
+            const rate = Number(document.querySelectorAll('#govUomOverridesContainer .gov-ov-rate')[idx]?.value || 0);
+            if (!from || rate <= 0) return;
+            rows.push({ from_uom_code: from, to_uom_code: baseUom, conversion_rate: rate });
+        });
+        return rows;
+    }
 
     // Expose internal functions to window for inline HTML event handlers & ERP cross-module compatibility
     Object.assign(window, {

@@ -12,6 +12,22 @@
         routes: {
             createWasteRecord: @json(route('inventory.api.create-waste-record')),
             updateWasteStatus: @json(route('inventory.api.update-waste-status')),
+            returnsIndex: @json(route('inventory.api.returns.index')),
+            createRma: @json(route('inventory.api.returns.rma.create')),
+            inspectRma: @json(route('inventory.api.returns.rma.inspect', ['id' => '__ID__'])),
+            createRtv: @json(route('inventory.api.returns.rtv.create')),
+            serialsIndex: @json(route('inventory.api.traceability.serials.index')),
+            registerSerials: @json(route('inventory.api.traceability.serials.register')),
+            recallSearch: @json(route('inventory.api.traceability.recall-search')),
+            recallHold: @json(route('inventory.api.traceability.recall-hold')),
+        },
+        data: {
+            initialReturns: @json($initialReturns ?? []),
+            initialSerials: @json($initialSerials ?? []),
+            initialProducts: @json($products ?? []),
+            initialCustomers: @json($initialCustomers ?? []),
+            initialVendors: @json($initialVendors ?? []),
+            csrfToken: @json(csrf_token()),
         }
     });
 </script>
@@ -19,6 +35,7 @@
 
 @push('scripts')
     @vite('resources/js/modules/waste-expiry.js')
+    @vite('resources/js/modules/waste-expiry-phase7.js')
 @endpush
 
 @section('content')
@@ -63,6 +80,14 @@
         <button type="button" class="tab-btn" id="btnTabExpiryWatchlist" onclick="switchTab('tab-expiry-watchlist')">
             <i class="ph ph-clock-countdown"></i> Expiry & At-Risk Watchlist
             <span class="tab-count" id="badgeCountWatchlist">{{ $atRiskLots->count() }}</span>
+        </button>
+        <button type="button" class="tab-btn" id="btnTabReturns" onclick="switchTab('tab-returns')">
+            <i class="ph ph-arrows-counter-clockwise" aria-hidden="true"></i> Returns (RMA &amp; RTV)
+            <span class="tab-count" id="badgeCountReturns">{{ ($initialReturns ?? collect())->count() }}</span>
+        </button>
+        <button type="button" class="tab-btn" id="btnTabTraceability" onclick="switchTab('tab-traceability')">
+            <i class="ph ph-qr-code" aria-hidden="true"></i> Serials &amp; Recall Trace
+            <span class="tab-count" id="badgeCountTraceability">{{ ($initialSerials ?? collect())->count() }}</span>
         </button>
     </nav>
 
@@ -483,6 +508,260 @@
                     @endforelse
                 </tbody>
             </table>
+        </div>
+    </div>
+
+    <!-- =========================================================================
+         TAB 4: RETURNS MANAGEMENT (CUSTOMER RMA & VENDOR RTV)
+         ========================================================================= -->
+    <section class="wst-tab-panel is-hidden" id="tab-returns" aria-labelledby="btnTabReturns">
+        <div class="hr-card" style="padding:18px;margin-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;color:var(--wst-text-strong,#0f172a);">Customer Returns (RMA) &amp; Vendor Returns (RTV)</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--wst-text-muted,#64748b);">Receive customer returns into QC Quarantine for Restock/Repair/Scrap or return defective stock to suppliers with Credit/Debit memos.</p>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="hr-btn hr-btn-primary" id="btnOpenCreateRmaModal">
+                        <i class="ph ph-arrow-u-down-left" aria-hidden="true"></i> Receive Customer RMA
+                    </button>
+                    <button type="button" class="hr-btn hr-btn-secondary" id="btnOpenCreateRtvModal">
+                        <i class="ph ph-arrow-u-up-right" aria-hidden="true"></i> Create Vendor RTV
+                    </button>
+                </div>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="wst-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Return #</th>
+                            <th>Type</th>
+                            <th>Customer / Vendor</th>
+                            <th style="text-align:right;">Total Qty</th>
+                            <th style="text-align:right;">Memo Amount</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="returnsRegistryBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 5: SERIAL NUMBERS & END-TO-END RECALL TRACEABILITY
+         ========================================================================= -->
+    <section class="wst-tab-panel is-hidden" id="tab-traceability" aria-labelledby="btnTabTraceability">
+        <div class="hr-card" style="padding:18px;margin-top:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;color:var(--wst-text-strong,#0f172a);">Serial Numbers &amp; End-to-End Recall Traceability</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--wst-text-muted,#64748b);">Trace any Lot/Batch or Serial Number from Supplier PO &amp; GRN through Production, Transfers, Customer Deliveries, and Recall Holds.</p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnOpenRegisterSerialModal">
+                    <i class="ph ph-barcode" aria-hidden="true"></i> Register Serials
+                </button>
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px;">
+                <div style="flex:1;min-width:240px;">
+                    <label for="recallSearchInput" class="wst-form-label">Trace Lot / Batch / Serial Number</label>
+                    <input type="text" id="recallSearchInput" class="wst-form-control" aria-label="Trace Lot or Serial Number" placeholder="Enter Lot # or Serial # (e.g. LOT-2026-01 or SN-0001)">
+                </div>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnRunRecallTrace">
+                    <i class="ph ph-magnifying-glass" aria-hidden="true"></i> Run End-to-End Trace
+                </button>
+                <button type="button" class="hr-btn hr-btn-danger" id="btnFlagRecallHold">
+                    <i class="ph ph-warning-octagon" aria-hidden="true"></i> Flag Recall Hold
+                </button>
+            </div>
+
+            <div id="recallTraceResultBox" style="margin-bottom:16px;"></div>
+
+            <div style="overflow-x:auto;">
+                <table class="wst-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Serial Number</th>
+                            <th>SKU / Item</th>
+                            <th>Batch / Lot #</th>
+                            <th>Expiry Date</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Trace</th>
+                        </tr>
+                    </thead>
+                    <tbody id="serialRegistryBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- Phase 7 Modal: Create Customer RMA -->
+    <div id="createRmaModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="createRmaModalTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="wst-modal-box" style="max-width:540px;">
+            <div class="wst-modal-header">
+                <h3 id="createRmaModalTitle" class="wst-modal-title">Receive Customer Return (RMA Quarantine)</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseRmaModal" aria-label="Close customer RMA modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="wst-modal-body" style="display:grid;gap:12px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="rmaCustomerName" class="wst-form-label">Customer Name</label>
+                        <input type="text" id="rmaCustomerName" class="wst-form-control" aria-label="Customer Name" placeholder="e.g. Walk-In Customer">
+                    </div>
+                    <div>
+                        <label for="rmaInvoiceNo" class="wst-form-label">Invoice / Delivery #</label>
+                        <input type="text" id="rmaInvoiceNo" class="wst-form-control" aria-label="Invoice or Delivery Number" placeholder="e.g. SI-2026-001">
+                    </div>
+                </div>
+                <div>
+                    <label for="rmaItemId" class="wst-form-label">Returned Item</label>
+                    <select id="rmaItemId" class="wst-form-control" aria-label="Returned Item"></select>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="rmaQty" class="wst-form-label">Return Quantity</label>
+                        <input type="number" step="0.0001" min="0.0001" id="rmaQty" class="wst-form-control" aria-label="Return Quantity" placeholder="0.00">
+                    </div>
+                    <div>
+                        <label for="rmaLotNo" class="wst-form-label">Batch / Lot #</label>
+                        <input type="text" id="rmaLotNo" class="wst-form-control" aria-label="RMA Batch or Lot Number" placeholder="Optional lot #">
+                    </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="rmaSerialNo" class="wst-form-label">Serial #</label>
+                        <input type="text" id="rmaSerialNo" class="wst-form-control" aria-label="RMA Serial Number" placeholder="Optional serial #">
+                    </div>
+                    <div>
+                        <label for="rmaReason" class="wst-form-label">Return Reason</label>
+                        <input type="text" id="rmaReason" class="wst-form-control" aria-label="RMA Reason" placeholder="e.g. Damaged packaging">
+                    </div>
+                </div>
+            </div>
+            <div class="wst-modal-footer">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelRmaModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmCreateRma">Receive to Quarantine</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 7 Modal: QC Inspect Customer RMA -->
+    <div id="inspectRmaModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="inspectRmaTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="wst-modal-box" style="max-width:680px;">
+            <div class="wst-modal-header">
+                <h3 id="inspectRmaTitle" class="wst-modal-title">QC Inspect Customer RMA</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseInspectRmaModal" aria-label="Close inspect RMA modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="wst-modal-body">
+                <div style="overflow-x:auto;">
+                    <table class="wst-table" style="width:100%;">
+                        <thead>
+                            <tr>
+                                <th>SKU / Item</th>
+                                <th style="text-align:right;">Qty</th>
+                                <th>QC Disposition</th>
+                            </tr>
+                        </thead>
+                        <tbody id="inspectRmaLinesBody"></tbody>
+                    </table>
+                </div>
+                <label for="inspectRmaCreditCheck" style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:0.84rem;font-weight:600;">
+                    <input type="checkbox" id="inspectRmaCreditCheck" aria-label="Generate Sales Credit Note" checked>
+                    <span>Generate linked Draft Customer Credit Note</span>
+                </label>
+            </div>
+            <div class="wst-modal-footer">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelInspectRmaModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmInspectRma">Post QC Inspection</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 7 Modal: Create Vendor RTV -->
+    <div id="createRtvModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="createRtvModalTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="wst-modal-box" style="max-width:540px;">
+            <div class="wst-modal-header">
+                <h3 id="createRtvModalTitle" class="wst-modal-title">Create Vendor Return (RTV)</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseRtvModal" aria-label="Close vendor RTV modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="wst-modal-body" style="display:grid;gap:12px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="rtvVendorId" class="wst-form-label">Supplier</label>
+                        <select id="rtvVendorId" class="wst-form-control" aria-label="Supplier"></select>
+                    </div>
+                    <div>
+                        <label for="rtvGrnNo" class="wst-form-label">Source GRN #</label>
+                        <input type="text" id="rtvGrnNo" class="wst-form-control" aria-label="Source GRN Number" placeholder="e.g. GRN-2026-0001">
+                    </div>
+                </div>
+                <div>
+                    <label for="rtvItemId" class="wst-form-label">Return Item</label>
+                    <select id="rtvItemId" class="wst-form-control" aria-label="RTV Return Item"></select>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="rtvQty" class="wst-form-label">Return Quantity</label>
+                        <input type="number" step="0.0001" min="0.0001" id="rtvQty" class="wst-form-control" aria-label="RTV Return Quantity" placeholder="0.00">
+                    </div>
+                    <div>
+                        <label for="rtvLotNo" class="wst-form-label">Batch / Lot #</label>
+                        <input type="text" id="rtvLotNo" class="wst-form-control" aria-label="RTV Batch or Lot Number" placeholder="Optional lot #">
+                    </div>
+                </div>
+                <div>
+                    <label for="rtvReason" class="wst-form-label">Return Reason</label>
+                    <input type="text" id="rtvReason" class="wst-form-control" aria-label="RTV Reason" placeholder="e.g. Defective supplier delivery">
+                </div>
+            </div>
+            <div class="wst-modal-footer">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelRtvModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmCreateRtv">Post RTV &amp; Debit Note</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 7 Modal: Register Serial Numbers -->
+    <div id="registerSerialModal" class="is-hidden" role="dialog" aria-modal="true" aria-labelledby="registerSerialModalTitle" style="position:fixed;inset:0;background:rgba(15,23,42,0.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;">
+        <div class="wst-modal-box" style="max-width:520px;">
+            <div class="wst-modal-header">
+                <h3 id="registerSerialModalTitle" class="wst-modal-title">Register Serial Numbers</h3>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseSerialModal" aria-label="Close register serial modal">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="wst-modal-body" style="display:grid;gap:12px;">
+                <div>
+                    <label for="serialItemId" class="wst-form-label">Inventory Item</label>
+                    <select id="serialItemId" class="wst-form-control" aria-label="Serial Inventory Item"></select>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <div>
+                        <label for="serialLotInput" class="wst-form-label">Batch / Lot #</label>
+                        <input type="text" id="serialLotInput" class="wst-form-control" aria-label="Serial Batch or Lot Number" placeholder="e.g. LOT-2026-01">
+                    </div>
+                    <div>
+                        <label for="serialExpiryInput" class="wst-form-label">Expiry Date</label>
+                        <input type="date" id="serialExpiryInput" class="wst-form-control" aria-label="Serial Expiry Date">
+                    </div>
+                </div>
+                <div>
+                    <label for="serialNumbersInput" class="wst-form-label">Serial Number(s)</label>
+                    <textarea id="serialNumbersInput" class="wst-form-control" aria-label="Serial Numbers" placeholder="Enter one or more serial numbers separated by comma or newline..."></textarea>
+                </div>
+            </div>
+            <div class="wst-modal-footer">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelSerialModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmRegisterSerial">Register Serials</button>
+            </div>
         </div>
     </div>
 

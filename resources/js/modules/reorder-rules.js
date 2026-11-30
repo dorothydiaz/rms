@@ -283,12 +283,13 @@
         if (filtered.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="12" style="text-align: center; padding: 36px 16px; color: var(--rr-text-muted);">
+                    <td colspan="13" style="text-align: center; padding: 36px 16px; color: var(--rr-text-muted);">
                         <i class="ph ph-check-circle" style="font-size: 2.2rem; color: #10b981; display: block; margin-bottom: 8px;"></i>
                         All active stock levels are fully within healthy par buffer boundaries.
                     </td>
                 </tr>
             `;
+            syncSimulatorSelectionState();
             return;
         }
 
@@ -307,6 +308,11 @@
 
             return `
                 <tr style="${it.is_triggered ? 'background: #fffdfd;' : ''}">
+                    <td style="text-align: center;">
+                        ${it.is_triggered && it.suggested_order_qty > 0
+                            ? `<input type="checkbox" class="rr-sim-check" data-rule-id="${it.rule_id}" aria-label="Select ${escapeHtml(it.product_name)}" onchange="syncSimulatorSelectionState()">`
+                            : ''}
+                    </td>
                     <td>${statusBadge}</td>
                     <td>
                         <span class="rr-branch-pill">${it.branch_name}</span>
@@ -343,7 +349,35 @@
                 </tr>
             `;
         }).join('');
+        syncSimulatorSelectionState();
     }
+
+    window.getSelectedSimulatorRuleIds = function () {
+        return Array.from(document.querySelectorAll('.rr-sim-check:checked'))
+            .map(el => parseInt(el.getAttribute('data-rule-id'), 10))
+            .filter(id => !isNaN(id));
+    };
+
+    window.syncSimulatorSelectionState = function () {
+        const all = Array.from(document.querySelectorAll('.rr-sim-check'));
+        const checked = all.filter(el => el.checked);
+        const master = document.getElementById('simSelectAll');
+        const cntEl = document.getElementById('simSelectedCount');
+        const btn = document.getElementById('btnDraftSelectedTriggered');
+        if (master) {
+            master.checked = all.length > 0 && checked.length === all.length;
+            master.indeterminate = checked.length > 0 && checked.length < all.length;
+        }
+        if (cntEl) cntEl.textContent = String(checked.length);
+        if (btn) btn.disabled = checked.length === 0;
+    };
+
+    window.toggleAllSimulatorSelections = function (checked) {
+        document.querySelectorAll('.rr-sim-check').forEach(el => {
+            el.checked = Boolean(checked);
+        });
+        syncSimulatorSelectionState();
+    };
 
     // 5. Render History Table
     function renderHistoryTable() {
@@ -1132,16 +1166,132 @@
         }
     };
 
-    // 11. Batch Draft Modal & Execution
-    window.openBatchDraftModal = function () {
+    // 11. Batch Draft Modal & Execution (Selective + Combine into 1 PO)
+    function getBatchModalTriggeredItems() {
         const items = (AppStore.simulation && AppStore.simulation.items) ? AppStore.simulation.items : [];
-        const triggered = items.filter(it => it.is_triggered && it.suggested_order_qty > 0);
+        return items.filter(it => it.is_triggered && it.suggested_order_qty > 0);
+    }
 
+    window.toggleAllBatchDraftSelections = function (checked) {
+        document.querySelectorAll('.rr-batch-check').forEach(el => {
+            el.checked = Boolean(checked);
+        });
+        updateBatchModalSelectionSummary();
+    };
+
+    window.updateBatchModalSelectionSummary = function () {
+        const triggered = getBatchModalTriggeredItems();
+        const byRule = new Map(triggered.map(it => [Number(it.rule_id), it]));
+        const checks = Array.from(document.querySelectorAll('.rr-batch-check'));
+        const checkedChecks = checks.filter(el => el.checked);
+        const selectAllEl = document.getElementById('batchSelectAll');
+        const combineEl = document.getElementById('batchCombineSinglePo');
+        const vendorWrap = document.getElementById('batchCombineVendorWrap');
+        const summaryText = document.getElementById('batchModalSummaryText');
+        const btn = document.getElementById('btnConfirmBatchDraft');
+
+        if (selectAllEl) {
+            selectAllEl.checked = checks.length > 0 && checkedChecks.length === checks.length;
+            selectAllEl.indeterminate = checkedChecks.length > 0 && checkedChecks.length < checks.length;
+        }
+
+        const combineSingle = Boolean(combineEl && combineEl.checked);
+        if (vendorWrap) {
+            vendorWrap.classList.toggle('is-hidden', !combineSingle);
+            vendorWrap.style.display = combineSingle ? 'flex' : 'none';
+        }
+
+        if (triggered.length === 0) {
+            if (btn) btn.disabled = true;
+            return;
+        }
+
+        const selectedItems = [];
+        let totalCost = 0;
+        const poVendors = new Set();
+        const trfGroups = new Set();
+
+        checkedChecks.forEach(cb => {
+            const ruleId = parseInt(cb.getAttribute('data-rule-id'), 10);
+            const item = byRule.get(ruleId);
+            if (!item) return;
+            const qtyInput = document.querySelector(`.rr-batch-qty[data-rule-id="${ruleId}"]`);
+            const qty = qtyInput ? Math.max(0.01, parseFloat(qtyInput.value) || Number(item.suggested_order_qty || 0)) : Number(item.suggested_order_qty || 0);
+            selectedItems.push({ item, qty });
+            totalCost += qty * Number(item.unit_cost || 0);
+            if (item.action_route === 'internal_transfer') {
+                trfGroups.add(`${item.source_warehouse_id || 'WH-CENTRAL'}_${item.branch_id}`);
+            } else {
+                poVendors.add(String(item.preferred_vendor_id || 1));
+            }
+        });
+
+        const poSelectedCount = selectedItems.filter(x => x.item.action_route !== 'internal_transfer').length;
+        const trfSelectedCount = selectedItems.length - poSelectedCount;
+        const plannedPoCount = poSelectedCount === 0 ? 0 : (combineSingle ? 1 : poVendors.size);
+
+        if (summaryText) {
+            if (selectedItems.length === 0) {
+                summaryText.innerHTML = `
+                    <div style="padding: 12px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; color: #9a3412;">
+                        Select at least one triggered item below to generate Draft Purchase Orders or Transfers.
+                    </div>
+                `;
+            } else {
+                summaryText.innerHTML = `
+                    <div style="padding: 12px; background: #fdf4ff; border: 1px solid #f0abfc; border-radius: 8px; color: #86198f;">
+                        Selected <strong>${selectedItems.length} of ${triggered.length} items</strong>
+                        (${poSelectedCount} PO item(s) → <strong>${plannedPoCount} Draft PO${plannedPoCount === 1 ? '' : 's'}</strong>${trfSelectedCount > 0 ? ` + ${trfSelectedCount} TRF item(s) → ${trfGroups.size} Transfer(s)` : ''}, est. <strong>${formatPHP(totalCost)}</strong>).
+                        Draft POs follow the canonical <code>PO-YYYY-NNNN</code> sequence in <strong>Draft PO</strong> status for Purchase Orders review before Stock In.
+                    </div>
+                `;
+            }
+        }
+
+        if (btn) btn.disabled = selectedItems.length === 0;
+    };
+
+    function buildBatchUomOptionsHtml(currentUom) {
+        const cur = String(currentUom || 'PCS').trim().toUpperCase();
+        if (window.UomRegistry && window.UomRegistry.isLoaded) {
+            const units = window.UomRegistry.getUnits();
+            let opts = units.map(u => {
+                const code = String(u.uom_code || '').toUpperCase();
+                return `<option value="${escapeHtml(u.uom_code)}" ${code === cur ? 'selected' : ''}>${escapeHtml(u.uom_code)}</option>`;
+            }).join('');
+            if (currentUom && !units.some(u => String(u.uom_code || '').toUpperCase() === cur)) {
+                opts = `<option value="${escapeHtml(currentUom)}" selected>${escapeHtml(currentUom)}</option>` + opts;
+            }
+            return opts;
+        }
+        const fallbackUnits = ['PCS', 'KG', 'G', 'L', 'ML', 'BOX', 'PACK', 'TRAY', 'SACK', 'BOTTLE'];
+        let opts = fallbackUnits.map(u => `<option value="${u}" ${u === cur ? 'selected' : ''}>${u}</option>`).join('');
+        if (currentUom && !fallbackUnits.includes(cur)) {
+            opts = `<option value="${escapeHtml(currentUom)}" selected>${escapeHtml(currentUom)}</option>` + opts;
+        }
+        return opts;
+    }
+
+    window.openBatchDraftModal = function (preselectedRuleIds = null) {
+        const triggered = getBatchModalTriggeredItems();
         const modal = document.getElementById('batchModalBackdrop');
         const summaryText = document.getElementById('batchModalSummaryText');
         const tbody = document.getElementById('batchModalTableBody');
         const btn = document.getElementById('btnConfirmBatchDraft');
+        const combineEl = document.getElementById('batchCombineSinglePo');
+        const vendorSel = document.getElementById('batchCombineVendorSelect');
         if (!modal) return;
+
+        if (combineEl && !Array.isArray(preselectedRuleIds)) {
+            combineEl.checked = false;
+        }
+        if (vendorSel && !Array.isArray(preselectedRuleIds)) {
+            vendorSel.value = '';
+        }
+
+        const preselectSet = Array.isArray(preselectedRuleIds) && preselectedRuleIds.length > 0
+            ? new Set(preselectedRuleIds.map(Number))
+            : null;
 
         if (triggered.length === 0) {
             summaryText.innerHTML = `
@@ -1150,42 +1300,45 @@
                     <strong>All stock levels are optimal!</strong> There are currently zero items breaching par thresholds.
                 </div>
             `;
-            tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: #94a3b8; padding: 20px;">No draft items queued.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; color: #94a3b8; padding: 20px;">No draft items queued.</td></tr>`;
             if (btn) btn.disabled = true;
+            updateBatchModalSelectionSummary();
         } else {
-            const poCount = triggered.filter(t => t.action_route === 'purchase_order').length;
-            const trfCount = triggered.filter(t => t.action_route === 'internal_transfer').length;
-            const totalCost = triggered.reduce((acc, it) => acc + (it.estimated_cost || 0), 0);
+            tbody.innerHTML = triggered.map(it => {
+                const isChecked = !preselectSet || preselectSet.has(Number(it.rule_id));
+                const uomCode = it.uom || 'PCS';
+                return `
+                    <tr>
+                        <td style="text-align: center;">
+                            <input type="checkbox" class="rr-batch-check" data-rule-id="${it.rule_id}" ${isChecked ? 'checked' : ''} aria-label="Include ${escapeHtml(it.product_name)}" onchange="updateBatchModalSelectionSummary()">
+                        </td>
+                        <td>
+                            <strong>${escapeHtml(it.product_name)}</strong>
+                            <div style="font-size: 0.69rem; color: #64748b; font-family: monospace;">${escapeHtml(it.product_sku)}</div>
+                        </td>
+                        <td><span class="rr-branch-pill">${escapeHtml(it.branch_name)}</span></td>
+                        <td class="num" style="color: #ef4444; font-weight: 700;">${formatNumber(it.net_available, 1)}</td>
+                        <td class="num">${formatNumber(it.min_stock, 1)}</td>
+                        <td class="num">
+                            <input type="number" class="rr-form-input rr-batch-qty" data-rule-id="${it.rule_id}" min="0.01" step="any" value="${Number(it.suggested_order_qty)}" aria-label="Order quantity for ${escapeHtml(it.product_name)}" onchange="updateBatchModalSelectionSummary()" oninput="updateBatchModalSelectionSummary()">
+                        </td>
+                        <td class="rr-batch-uom-cell">
+                            <select class="rr-batch-uom" data-rule-id="${it.rule_id}" data-uom-select data-uom-placeholder="UOM" data-uom-current="${escapeHtml(uomCode)}" aria-label="Order UOM for ${escapeHtml(it.product_name)}" onchange="updateBatchModalSelectionSummary()">
+                                ${buildBatchUomOptionsHtml(uomCode)}
+                            </select>
+                        </td>
+                        <td>
+                            <span class="rr-badge ${it.action_route === 'internal_transfer' ? 'route-trf' : 'route-po'}">
+                                ${it.action_route === 'internal_transfer' ? 'TRF' : 'PO'}
+                            </span>
+                        </td>
+                        <td style="font-size: 0.74rem;">${escapeHtml(it.action_route === 'internal_transfer' ? it.source_warehouse_name : it.preferred_vendor_name)}</td>
+                    </tr>
+                `;
+            }).join('');
 
-            summaryText.innerHTML = `
-                <div style="padding: 12px; background: #fdf4ff; border: 1px solid #f0abfc; border-radius: 8px; color: #86198f;">
-                    Found <strong>${triggered.length} triggered items</strong> requiring replenishment:
-                    <strong>${poCount} Vendor PO item(s)</strong> (est. ${formatPHP(totalCost)}) and 
-                    <strong>${trfCount} Commissary Transfer item(s)</strong>.
-                    Click below to generate official ERP drafts in 1 click.
-                </div>
-            `;
-
-            tbody.innerHTML = triggered.map(it => `
-                <tr>
-                    <td>
-                        <strong>${it.product_name}</strong>
-                        <div style="font-size: 0.69rem; color: #64748b; font-family: monospace;">${it.product_sku}</div>
-                    </td>
-                    <td><span class="rr-branch-pill">${it.branch_name}</span></td>
-                    <td class="num" style="color: #ef4444; font-weight: 700;">${formatNumber(it.net_available, 1)}</td>
-                    <td class="num">${formatNumber(it.min_stock, 1)}</td>
-                    <td class="num" style="font-weight: 800; color: #9333ea;">${formatNumber(it.suggested_order_qty, 1)} ${it.uom}</td>
-                    <td>
-                        <span class="rr-badge ${it.action_route === 'internal_transfer' ? 'route-trf' : 'route-po'}">
-                            ${it.action_route === 'internal_transfer' ? 'TRF' : 'PO'}
-                        </span>
-                    </td>
-                    <td style="font-size: 0.74rem;">${it.action_route === 'internal_transfer' ? it.source_warehouse_name : it.preferred_vendor_name}</td>
-                </tr>
-            `).join('');
-
-            if (btn) btn.disabled = false;
+            window.UomRegistry?.autoHydrate(tbody);
+            updateBatchModalSelectionSummary();
         }
 
         modal.classList.add('open');
@@ -1207,8 +1360,35 @@
         if (btn) btn.disabled = true;
 
         try {
-            const items = (AppStore.simulation && AppStore.simulation.items) ? AppStore.simulation.items : [];
-            const triggeredRuleIds = items.filter(it => it.is_triggered && it.suggested_order_qty > 0).map(it => it.rule_id);
+            const selectedRuleIds = [];
+            const customQuantities = {};
+            const customUoms = {};
+
+            document.querySelectorAll('.rr-batch-check:checked').forEach(cb => {
+                const ruleId = parseInt(cb.getAttribute('data-rule-id'), 10);
+                if (isNaN(ruleId)) return;
+                selectedRuleIds.push(ruleId);
+                const qtyInput = document.querySelector(`.rr-batch-qty[data-rule-id="${ruleId}"]`);
+                const parsedQty = qtyInput ? parseFloat(qtyInput.value) : NaN;
+                if (!isNaN(parsedQty) && parsedQty > 0) {
+                    customQuantities[ruleId] = parsedQty;
+                }
+                const uomInput = document.querySelector(`.rr-batch-uom[data-rule-id="${ruleId}"]`);
+                const selectedUom = uomInput ? String(uomInput.value || '').trim() : '';
+                if (selectedUom) {
+                    customUoms[ruleId] = selectedUom;
+                }
+            });
+
+            if (selectedRuleIds.length === 0) {
+                showToast('Please select at least one triggered item to draft.', 'error');
+                if (btn) btn.disabled = false;
+                return;
+            }
+
+            const combineSingle = Boolean(document.getElementById('batchCombineSinglePo')?.checked);
+            const targetVendorRaw = document.getElementById('batchCombineVendorSelect')?.value || '';
+            const targetVendorId = combineSingle && targetVendorRaw ? parseInt(targetVendorRaw, 10) : null;
 
             const resp = await fetch(cfg.routes.generateDraftsApi, {
                 method: 'POST',
@@ -1217,13 +1397,21 @@
                     'X-CSRF-TOKEN': cfg.csrfToken,
                     'Accept': 'application/json'
                 },
-                body: JSON.stringify({ rule_ids: triggeredRuleIds })
+                body: JSON.stringify({
+                    rule_ids: selectedRuleIds,
+                    combine_into_single_po: combineSingle,
+                    target_vendor_id: targetVendorId,
+                    custom_quantities: customQuantities,
+                    custom_uoms: customUoms,
+                })
             });
 
             const data = await resp.json();
             if (data.success) {
                 closeBatchDraftModal();
-                showToast(data.message || 'Draft Purchase Orders and Transfers generated!');
+                const poCount = (data.created_purchase_orders || []).length;
+                const trfCount = (data.created_transfers || []).length;
+                showToast(data.message || `Created ${poCount} Draft PO(s) & ${trfCount} Transfer(s). Approve Draft POs in Purchase Orders before Stock In.`);
                 appendGeneratedDraftsToHistory(data);
                 renderKpis();
                 renderHistoryTable();

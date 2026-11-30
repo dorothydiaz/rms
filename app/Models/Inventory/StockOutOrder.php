@@ -42,6 +42,7 @@ class StockOutOrder extends Model
         'customer_id',
         'customer_name',
         'cogs_journal_id',
+        'pick_wave_id',
     ];
 
     protected $casts = [

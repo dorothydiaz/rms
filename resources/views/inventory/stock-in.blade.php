@@ -15,6 +15,18 @@
             purchaseOrders: @json(route('purchase.purchase-orders')),
             warehousesPage: @json(route('inventory.warehouses')),
             movementFlowsPage: @json(route('inventory.movement-flows')),
+            saveGrnDraft: @json(route('inventory.api.stock-in.save-draft')),
+            postGrnDraft: @json(route('inventory.api.stock-in.post', ['id' => '__ID__'])),
+            cancelGrnDraft: @json(route('inventory.api.stock-in.cancel', ['id' => '__ID__'])),
+            reverseGrn: @json(route('inventory.api.stock-in.reverse', ['id' => '__ID__'])),
+            matchBoard: @json(route('inventory.api.stock-in.match-board')),
+            threeWayMatch: @json(route('inventory.api.stock-in.three-way-match', ['id' => '__ID__'])),
+            landedCostsIndex: @json(route('inventory.api.landed-costs.index')),
+            allocateLandedCost: @json(route('inventory.api.landed-costs.allocate')),
+            reverseLandedCost: @json(route('inventory.api.landed-costs.reverse', ['id' => '__ID__'])),
+            putawayRulesIndex: @json(route('inventory.api.putaway-rules.index')),
+            savePutawayRule: @json(route('inventory.api.putaway-rules.save')),
+            deletePutawayRule: @json(route('inventory.api.putaway-rules.delete', ['id' => '__ID__'])),
         },
         company: {
             name: @json($companyName ?? config('app.name', 'RMS')),
@@ -31,6 +43,10 @@
             initialWarehouses: @json($initialWarehouses ?? []),
             initialStorageAreas: @json($initialStorageAreas ?? []),
             initialMovementTypes: @json($initialMovementTypes ?? []),
+            initialPutawayRules: @json($initialPutawayRules ?? []),
+            initialLandedCostVouchers: @json($initialLandedCostVouchers ?? []),
+            initialMatchBoard: @json($initialMatchBoard ?? []),
+            initialWarehouseBins: @json($initialWarehouseBins ?? []),
             csrfToken: @json(csrf_token()),
         }
     });
@@ -39,6 +55,7 @@
 
 @push('scripts')
     @vite('resources/js/modules/stock-in.js')
+    @vite('resources/js/modules/stock-in-phase5.js')
 @endpush
 
 @section('content')
@@ -97,6 +114,19 @@
             <span id="tabBuilderTitle">Stock Intake Sheet (GRN)</span>
             <span class="rfq-tab-badge" id="badgeIntakeStatus">New Intake</span>
         </button>
+        <button type="button" class="rfq-tab-btn" id="tabBtnGrnRegister" onclick="switchGrnMode('grn_register')">
+            <i class="ph ph-check-square-offset" aria-hidden="true"></i>
+            <span>Posted GRNs &amp; 3-Way Match</span>
+            <span class="rfq-tab-count" id="badgeGrnRegisterCount">{{ count($initialMatchBoard ?? []) }}</span>
+        </button>
+        <button type="button" class="rfq-tab-btn" id="tabBtnLandedCosts" onclick="switchGrnMode('landed_costs')">
+            <i class="ph ph-truck" aria-hidden="true"></i>
+            <span>Landed Cost Allocation</span>
+        </button>
+        <button type="button" class="rfq-tab-btn" id="tabBtnPutawayRules" onclick="switchGrnMode('putaway_rules')">
+            <i class="ph ph-map-pin-line" aria-hidden="true"></i>
+            <span>Putaway Rules</span>
+        </button>
     </nav>
 
     <!-- =====================================================================
@@ -105,7 +135,7 @@
     <div class="rfq-tab-pane active" id="panelOrdersQueue">
         <!-- KPI Metrics Grid (Uniform Border & Styling across all 4 Cards) -->
         <div class="rfq-kpi-grid">
-            <div class="rfq-kpi-card" data-kpi-filter="ALL" onclick="filterQueueByStatus('ALL')">
+            <div class="rfq-kpi-card" data-kpi-filter="READY" onclick="filterQueueByStatus('READY')">
                 <div class="rfq-kpi-header">
                     <span class="rfq-kpi-label">Pending Intake Orders</span>
                     <div class="rfq-kpi-icon purple"><i class="ph ph-clock-countdown"></i></div>
@@ -132,7 +162,7 @@
                 <div class="rfq-kpi-sub">Partially delivered POs with pending balances</div>
             </div>
 
-            <div class="rfq-kpi-card" data-kpi-filter="READY" onclick="filterQueueByStatus('READY')">
+            <div class="rfq-kpi-card" data-kpi-filter="ALL" onclick="filterQueueByStatus('ALL')">
                 <div class="rfq-kpi-header">
                     <span class="rfq-kpi-label">Receiving Facilities</span>
                     <div class="rfq-kpi-icon draft"><i class="ph ph-warehouse"></i></div>
@@ -144,26 +174,34 @@
 
         <!-- RFQ Panel Card for Incoming Orders Table -->
         <div class="rfq-panel-card" style="overflow: visible;">
-            <!-- Clean Single-Row Filter & Search Toolbar (RFQ & PO Directory Parity) -->
+            <!-- Clean Filter & Search Toolbar: Inbound Status Pills + Search + Active Column Filter Chips -->
             <div class="rfq-items-toolbar grn-queue-toolbar">
                 <div class="rfq-toolbar-left grn-queue-toolbar-left">
                     <div class="grn-queue-search-wrap">
                         <i class="ph ph-magnifying-glass" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: 14px;"></i>
-                        <input type="text" class="rfq-input" id="queueSearchInput" placeholder="Search PO #, vendor partner, warehouse, or SKU... (/)" oninput="onQueueSearchInput(this.value)">
+                        <input type="text" class="rfq-input" id="queueSearchInput" aria-label="Search incoming orders queue" placeholder="Search PO #, vendor partner, warehouse, or SKU... (/)" oninput="onQueueSearchInput(this.value)">
                     </div>
 
-                    <select id="queueWarehouseFilter" class="rfq-select grn-queue-filter-select" onchange="onQueueWarehouseFilterChange(this.value)">
-                        <option value="ALL">All Receiving Hubs</option>
-                    </select>
+                    <div class="grn-queue-status-pills is-inline" role="group" aria-label="Inbound status filter">
+                        <button type="button" class="grn-status-pill-btn is-active" data-queue-status-pill="ALL" onclick="filterQueueByStatus('ALL')">
+                            <span>All</span>
+                            <span class="grn-pill-counter" id="pillCountAll">0</span>
+                        </button>
+                        <button type="button" class="grn-status-pill-btn" data-queue-status-pill="READY" onclick="filterQueueByStatus('READY')">
+                            <span>To Receive</span>
+                            <span class="grn-pill-counter" id="pillCountReady">0</span>
+                        </button>
+                        <button type="button" class="grn-status-pill-btn" data-queue-status-pill="PARTIAL" onclick="filterQueueByStatus('PARTIAL')">
+                            <span>Partial</span>
+                            <span class="grn-pill-counter" id="pillCountPartial">0</span>
+                        </button>
+                        <button type="button" class="grn-status-pill-btn" data-queue-status-pill="FULFILLED" onclick="filterQueueByStatus('FULFILLED')">
+                            <span>Completed</span>
+                            <span class="grn-pill-counter" id="pillCountFulfilled">0</span>
+                        </button>
+                    </div>
 
-                    <select id="queueStatusFilter" class="rfq-select grn-queue-filter-select" onchange="onQueueStatusFilterChange(this.value)">
-                        <option value="ALL">All Delivery Statuses</option>
-                        <option value="READY">Ready to Receive</option>
-                        <option value="PARTIAL">Partially Received (Backlog)</option>
-                        <option value="FULFILLED">Fully Received</option>
-                    </select>
-
-                    <div id="queueActiveFilterChips" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;"></div>
+                    <div id="queueActiveFilterChips" class="grn-active-filter-chips"></div>
                 </div>
 
                 <div class="rfq-toolbar-right grn-queue-toolbar-right">
@@ -174,9 +212,9 @@
                 </div>
             </div>
 
-            <!-- RFQ Responsive Table with Stacked Headers & Gear Settings Button -->
+            <!-- RFQ Responsive Table with Sortable Headers, Header Filters & Gear Settings Button -->
             <div class="rfq-table-responsive" style="position: relative; overflow-x: auto;">
-                <table class="rfq-table" id="queueTable">
+                <table class="rfq-table" id="queueTable" data-rms-custom-sort="1">
                     <colgroup id="queueColgroup"></colgroup>
                     <thead id="queueTableThead">
                         <tr id="queueTableTheadRow">
@@ -210,6 +248,9 @@
                     <!-- Populated dynamically with draggable items -->
                 </div>
             </div>
+
+            <!-- Column Header Filter Popover (Receiving Hubs & Inbound Status) -->
+            <div id="queueColFilterPopover" class="rfq-table-settings-dropdown grn-col-filter-popover is-hidden" role="dialog" aria-label="Filter queue column"></div>
 
             <!-- RFQ Pagination Bar -->
             <div class="rfq-pagination-bar" id="queuePaginationBar" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; border-top: 1px solid #f1f5f9; background: rgba(248, 250, 252, 0.65); flex-wrap: wrap; gap: 10px;">
@@ -441,6 +482,24 @@
 
             <div class="po-items-panel-col rfq-items-panel-col">
                 <div class="po-items-panel rfq-items-panel">
+                    <!-- Locked Banner Shown Immediately Once GRN Is Posted -->
+                    <div class="grn-posted-locked-banner" id="grnPostedLockedBanner" role="status" hidden>
+                        <div class="grn-posted-locked-info">
+                            <i class="ph-fill ph-lock-key" aria-hidden="true"></i>
+                            <span id="grnPostedLockedText">Posted &amp; Locked — This GRN is finalized in SYS_LEDGER and can no longer be edited.</span>
+                        </div>
+                        <div class="grn-posted-locked-actions">
+                            <button type="button" class="grn-btn grn-btn-secondary grn-btn-xs" onclick="openGrnDocumentPreview()">
+                                <i class="ph ph-printer" aria-hidden="true"></i>
+                                <span>Print A4 GRN</span>
+                            </button>
+                            <button type="button" class="grn-btn grn-btn-secondary grn-btn-xs" onclick="switchGrnMode('queue')">
+                                <i class="ph ph-list-dashes" aria-hidden="true"></i>
+                                <span>Back to Queue</span>
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- Contextual Read-Only Historical Step Banner -->
                     <div class="grn-step-readonly-banner" id="grnReadOnlyStepBanner" role="status" hidden>
                         <div class="grn-step-readonly-info">
@@ -781,6 +840,327 @@
         <span id="grnResumeBannerText">Unsaved intake draft found.</span>
         <button type="button" class="grn-btn grn-btn-primary grn-btn-xs" onclick="resumeGrnDraft()">Resume</button>
         <button type="button" class="grn-btn grn-btn-ghost grn-btn-xs" onclick="discardGrnDraft()">Discard</button>
+    </div>
+
+    <!-- =====================================================================
+         TAB 3: GRN REGISTER (POSTED/DRAFT/REV-*) & 3-WAY MATCH ENGINE (/ux-skill)
+         ===================================================================== -->
+    <section class="rfq-tab-pane is-hidden" id="panelGrnRegister" aria-labelledby="tabBtnGrnRegister">
+        <div class="rfq-kpi-grid grn-reg-kpi-grid" role="group" aria-label="Posted GRN & 3-Way Match Summary">
+            <button type="button" class="rfq-kpi-card grn-reg-kpi-btn is-selected" data-reg-kpi="ALL">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">Total GRNs</span>
+                    <span class="rfq-kpi-icon purple"><i class="ph ph-receipt" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val grn-tabular" id="regKpiTotal">0</div>
+                <div class="rfq-kpi-sub">Posted, draft &amp; reversed vouchers</div>
+            </button>
+
+            <button type="button" class="rfq-kpi-card grn-reg-kpi-btn" data-reg-kpi="MATCHED">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">3-Way Matched</span>
+                    <span class="rfq-kpi-icon emerald"><i class="ph ph-check-circle" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val grn-tabular" id="regKpiMatched">0</div>
+                <div class="rfq-kpi-sub">PO = GRN = Vendor Bill reconciled</div>
+            </button>
+
+            <button type="button" class="rfq-kpi-card grn-reg-kpi-btn" data-reg-kpi="PENDING_BILL">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">Pending Vendor Bill</span>
+                    <span class="rfq-kpi-icon awaiting"><i class="ph ph-hourglass-medium" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val grn-tabular" id="regKpiPending">0</div>
+                <div class="rfq-kpi-sub">Awaiting AP invoice match</div>
+            </button>
+
+            <button type="button" class="rfq-kpi-card grn-reg-kpi-btn" data-reg-kpi="VARIANCE">
+                <div class="rfq-kpi-header">
+                    <span class="rfq-kpi-label">Discrepancies</span>
+                    <span class="rfq-kpi-icon draft"><i class="ph ph-warning-circle" aria-hidden="true"></i></span>
+                </div>
+                <div class="rfq-kpi-val grn-tabular" id="regKpiVariance">0</div>
+                <div class="rfq-kpi-sub">Quantity, price, or over-billed variances</div>
+            </button>
+        </div>
+
+        <div class="rfq-panel-card grn-reg-panel">
+            <div class="grn-reg-header-bar">
+                <div class="grn-reg-heading-block">
+                    <h2 class="grn-reg-title">Goods receipt register &amp; 3-way match</h2>
+                    <p class="grn-reg-subtitle">Audit PO vs GRN vs Vendor Bill tolerances, post Draft GRNs, or execute atomic reversals (REV-GRN-*).</p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnRefreshGrnRegister">
+                    <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
+                    <span>Refresh Register</span>
+                </button>
+            </div>
+
+            <div class="rfq-items-toolbar grn-reg-toolbar">
+                <div class="grn-reg-search-group">
+                    <label for="grnRegSearchInput" class="sr-only">Search GRN register</label>
+                    <div class="grn-queue-search-wrap grn-reg-search-wrap">
+                        <i class="ph ph-magnifying-glass grn-reg-search-icon" aria-hidden="true"></i>
+                        <input type="search" id="grnRegSearchInput" class="rfq-input" aria-label="Search GRN register" placeholder="Search GRN #, PO #, vendor, or GL journal...">
+                    </div>
+                </div>
+
+                <div class="grn-reg-filter-pills" role="group" aria-label="Filter GRNs by 3-Way Match Status">
+                    <button type="button" class="grn-status-pill-btn is-active" data-reg-filter="ALL">All</button>
+                    <button type="button" class="grn-status-pill-btn" data-reg-filter="MATCHED">Matched</button>
+                    <button type="button" class="grn-status-pill-btn" data-reg-filter="PENDING_BILL">Pending Bill</button>
+                    <button type="button" class="grn-status-pill-btn" data-reg-filter="VARIANCE">Discrepancy</button>
+                    <button type="button" class="grn-status-pill-btn" data-reg-filter="DIRECT_NO_PO">Direct Receipt</button>
+                    <button type="button" class="grn-status-pill-btn" data-reg-filter="REVERSED">Reversed</button>
+                </div>
+            </div>
+
+            <div class="rfq-table-responsive">
+                <table class="rfq-table grn-reg-table" id="grnRegisterTable">
+                    <thead>
+                        <tr>
+                            <th>GRN Voucher</th>
+                            <th>PO / Source</th>
+                            <th>Vendor Partner</th>
+                            <th>Receipt Status</th>
+                            <th>3-Way Match</th>
+                            <th class="grn-th-num">Subtotal</th>
+                            <th class="grn-th-num">Landed Cost</th>
+                            <th>GL / Reversal Audit</th>
+                            <th class="grn-th-actions">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="grnRegisterBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="rfq-panel-card grn-match-card is-hidden" id="grnThreeWayMatchCard" role="region" aria-labelledby="matchReportTitle">
+            <div class="grn-match-head">
+                <div class="grn-match-title-wrap">
+                    <div class="grn-match-title-row">
+                        <h3 class="grn-match-title" id="matchReportTitle">3-Way Match Breakdown</h3>
+                        <span id="matchReportBadge"></span>
+                    </div>
+                    <p class="grn-match-sub" id="matchReportSub"></p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseMatchReport" aria-label="Close 3-Way Match Breakdown">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                    <span>Close</span>
+                </button>
+            </div>
+
+            <div class="grn-match-summary-strip" id="matchSummaryMetrics"></div>
+            <div class="grn-match-bills-bar is-hidden" id="matchLinkedBills"></div>
+
+            <div class="rfq-table-responsive">
+                <table class="rfq-table grn-match-table">
+                    <thead>
+                        <tr>
+                            <th>SKU &amp; Item</th>
+                            <th class="grn-th-num">PO Qty</th>
+                            <th class="grn-th-num">PO Price</th>
+                            <th class="grn-th-num">GRN Accepted</th>
+                            <th class="grn-th-num">Billed Qty</th>
+                            <th class="grn-th-num">Billed Price</th>
+                            <th class="grn-th-num">Qty Var</th>
+                            <th class="grn-th-num">Price Var</th>
+                            <th>Line Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="grnThreeWayMatchLinesBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- MODAL: ATOMIC GRN REVERSAL (ACCESSIBLE REPLACEMENT FOR PROMPT) -->
+    <div class="grn-modal-backdrop is-hidden" id="grnReverseModal" role="dialog" aria-modal="true" aria-labelledby="grnRevModalTitle">
+        <div class="grn-modal-card grn-rev-modal-card">
+            <div class="grn-rev-modal-head">
+                <h2 id="grnRevModalTitle" class="grn-rev-modal-title">Reverse posted goods receipt</h2>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseReverseGrnModal" aria-label="Close reversal dialog">
+                    <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+            </div>
+            <p class="grn-rev-modal-desc" id="grnReverseModalSubtitle">
+                This posts an immutable REV-GRN entry, backs out inventory stock &amp; FIFO layers, and creates a reversing GL journal entry.
+            </p>
+            <div class="grn-rev-field">
+                <label for="grnReverseReasonInput" class="grn-rev-label">Audit Reason for Reversal</label>
+                <textarea id="grnReverseReasonInput" class="hr-input grn-rev-textarea" rows="3" placeholder="e.g. Wrong vendor invoice attached, duplicate dock submission, damaged batch return..."></textarea>
+            </div>
+            <div class="grn-rev-modal-actions">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelReverseGrnModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmReverseGrn">Confirm Atomic Reversal</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         TAB 4: POST-RECEIPT LANDED COST ALLOCATION ENGINE
+         ===================================================================== -->
+    <section class="rfq-tab-pane is-hidden" id="panelLandedCosts" aria-labelledby="tabBtnLandedCosts">
+        <div class="grn-card" style="padding: 18px 20px; width: 100%;">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;">Post-Receipt Landed Cost Allocation</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary);">Capitalize freight, customs, insurance &amp; handling proportionally onto posted GRN layers (splitting inventory vs sold COGS).</p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-primary hr-btn-sm" id="btnOpenAllocateLandedCostModal">
+                    <i class="ph ph-plus-circle" aria-hidden="true"></i>
+                    <span>Allocate Landed Cost</span>
+                </button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="rfq-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Voucher No.</th>
+                            <th>GRN Ref</th>
+                            <th>Date</th>
+                            <th>Method</th>
+                            <th style="text-align:right;">Total Charges</th>
+                            <th style="text-align:right;">To Inventory</th>
+                            <th style="text-align:right;">To COGS</th>
+                            <th>Status / GL</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="landedCostVouchersBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         TAB 5: PUTAWAY RULES ENGINE
+         ===================================================================== -->
+    <section class="rfq-tab-pane is-hidden" id="panelPutawayRules" aria-labelledby="tabBtnPutawayRules">
+        <div class="grn-card" style="padding: 18px 20px; width: 100%;">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+                <div>
+                    <h2 style="margin:0;font-size:1rem;font-weight:700;">Automated Storage Putaway Rules</h2>
+                    <p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary);">Priority-ranked routing rules directing incoming stock to Cold Zones, Bulk Racks, or SKU-specific bins.</p>
+                </div>
+                <button type="button" class="hr-btn hr-btn-primary hr-btn-sm" id="btnOpenPutawayRuleModal">
+                    <i class="ph ph-plus-circle" aria-hidden="true"></i>
+                    <span>New Putaway Rule</span>
+                </button>
+            </div>
+            <div style="overflow-x:auto;">
+                <table class="rfq-table" style="width:100%;">
+                    <thead>
+                        <tr>
+                            <th style="text-align:right;">Priority</th>
+                            <th>Rule Name</th>
+                            <th>Criteria</th>
+                            <th>Target Bin</th>
+                            <th>Cold Chain</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Delete</th>
+                        </tr>
+                    </thead>
+                    <tbody id="putawayRulesBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- MODAL: ALLOCATE LANDED COST -->
+    <div class="grn-modal-backdrop is-hidden" id="landedCostModal" role="dialog" aria-modal="true" aria-labelledby="lcModalTitle">
+        <div class="grn-modal-card" style="max-width:620px;padding:20px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h2 id="lcModalTitle" style="margin:0;font-size:1rem;font-weight:700;">Allocate Landed Cost to Posted GRN</h2>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnCloseLcModal">Close</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <div>
+                    <label for="lcGrnId" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Posted GRN</label>
+                    <select id="lcGrnId" class="hr-input"></select>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                    <div style="flex:1 1 180px;">
+                        <label for="lcDate" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Allocation Date</label>
+                        <input type="date" id="lcDate" class="hr-input" value="{{ now()->toDateString() }}">
+                    </div>
+                    <div style="flex:1 1 180px;">
+                        <label for="lcMethod" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Allocation Method</label>
+                        <select id="lcMethod" class="hr-input">
+                            <option value="BY_VALUE">Proportional by Line Value</option>
+                            <option value="BY_QUANTITY">Proportional by Base Qty</option>
+                            <option value="BY_WEIGHT">Proportional by Weight (kg)</option>
+                            <option value="BY_VOLUME">Proportional by Volume (cbm)</option>
+                            <option value="EQUAL">Equal Split Across Lines</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                    <div style="flex:1 1 120px;">
+                        <label for="lcFreight" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Freight (₱)</label>
+                        <input type="number" step="0.01" min="0" id="lcFreight" class="hr-input" aria-label="Freight cost" placeholder="0.00" value="0">
+                    </div>
+                    <div style="flex:1 1 120px;">
+                        <label for="lcCustoms" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Customs (₱)</label>
+                        <input type="number" step="0.01" min="0" id="lcCustoms" class="hr-input" aria-label="Customs duty" placeholder="0.00" value="0">
+                    </div>
+                    <div style="flex:1 1 120px;">
+                        <label for="lcInsurance" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Insurance (₱)</label>
+                        <input type="number" step="0.01" min="0" id="lcInsurance" class="hr-input" aria-label="Insurance charge" placeholder="0.00" value="0">
+                    </div>
+                    <div style="flex:1 1 120px;">
+                        <label for="lcHandling" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Handling (₱)</label>
+                        <input type="number" step="0.01" min="0" id="lcHandling" class="hr-input" aria-label="Handling fee" placeholder="0.00" value="0">
+                    </div>
+                </div>
+                <div>
+                    <label for="lcVendorBillRef" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Freight / Broker Invoice Ref</label>
+                    <input type="text" id="lcVendorBillRef" class="hr-input" aria-label="Freight or Broker Invoice Reference" placeholder="e.g. FWD-INV-2026-88">
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelLcModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmAllocateLc">Post Allocation</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: NEW PUTAWAY RULE -->
+    <div class="grn-modal-backdrop is-hidden" id="putawayRuleModal" role="dialog" aria-modal="true" aria-labelledby="prModalTitle">
+        <div class="grn-modal-card" style="max-width:540px;padding:20px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <h2 id="prModalTitle" style="margin:0;font-size:1rem;font-weight:700;">Configure Putaway Routing Rule</h2>
+                <button type="button" class="hr-btn hr-btn-secondary hr-btn-sm" id="btnClosePrModal">Close</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <div>
+                    <label for="prName" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Rule Name</label>
+                    <input type="text" id="prName" class="hr-input" aria-label="Putaway rule name" placeholder="e.g. Route Dairy to Cold Zone C">
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                    <div style="flex:1 1 120px;">
+                        <label for="prPriority" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Priority (1 = highest)</label>
+                        <input type="number" min="1" id="prPriority" class="hr-input" value="10">
+                    </div>
+                    <div style="flex:1 1 180px;">
+                        <label for="prMatchCategory" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Match Category (optional)</label>
+                        <input type="text" id="prMatchCategory" class="hr-input" aria-label="Match item category" placeholder="e.g. Dairy">
+                    </div>
+                </div>
+                <div>
+                    <label for="prTargetBinId" style="display:block;font-size:0.75rem;font-weight:600;margin-bottom:4px;">Target Storage Bin</label>
+                    <select id="prTargetBinId" class="hr-input"></select>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;font-weight:600;cursor:pointer;">
+                    <input type="checkbox" id="prColdChain">
+                    <span>Require Cold-Chain Item</span>
+                </label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                <button type="button" class="hr-btn hr-btn-secondary" id="btnCancelPrModal">Cancel</button>
+                <button type="button" class="hr-btn hr-btn-primary" id="btnConfirmSavePr">Save Putaway Rule</button>
+            </div>
+        </div>
     </div>
 
 </div>
